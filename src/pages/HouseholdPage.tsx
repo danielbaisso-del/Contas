@@ -179,8 +179,8 @@ export function HouseholdPage() {
     if (!window.confirm(item.groupId ? `Apagar todas as parcelas de ${item.name}?` : `Apagar ${item.name}?`)) return;
     try {
       if (item.groupId) await deleteInstallmentGroup(item.groupId);
-      else await moveToTrash(id, null);
-      toast("Lançamento apagado.");
+      else await moveToTrash(id, data.transactions.find((entry) => entry.id === id)?.notes ?? null);
+      toast("Foi para a lixeira. Dá para reativar por lá.");
       await refresh();
       await reload(true);
     } catch (caught) {

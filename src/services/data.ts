@@ -1,6 +1,5 @@
-import { planBankInstallments, planCardInstallments, installmentsForDatabase } from "@/finance/installments";
 import { DEFAULT_CATEGORIES } from "@/domain/defaults";
-import { isTrashed, isTrashedAccount, restoreNotes, trashAccountName, trashNotes, visibleAccountName } from "@/lib/trash";
+import { isTrashed, isTrashedAccount, restoreNotes, trashNotes, visibleAccountName } from "@/lib/trash";
 import { friendlyDbError } from "@/lib/utils";
 import { todayISO } from "@/lib/dates";
 import {
@@ -18,8 +17,6 @@ import { requireUserId } from "@/services/session";
 import { supabase } from "@/services/supabase";
 import type {
   Account,
-  AccountType,
-  CategoryKind,
   FinanceData,
   Profile,
   RecurrenceFrequency,
@@ -205,163 +202,15 @@ export async function deleteInstallmentGroup(groupId: string): Promise<void> {
   await moveGroupToTrash(groupId);
 }
 
-export async function createBankInstallments(input: {
-  description: string;
-  totalCents: number;
-  count: number;
-  firstDate: string;
-  categoryId?: string | null;
-  accountId: string;
-  paymentMethod?: string | null;
-  notes?: string | null;
-  firstPaid?: boolean;
-}): Promise<void> {
-  const userId = await requireUserId();
-  const today = todayISO();
-  const parts = planBankInstallments({ totalCents: input.totalCents, count: input.count, firstDate: input.firstDate });
-  const groupId = crypto.randomUUID();
-  const rows = parts.map((part) =>
-    transactionRow(userId, {
-      description: input.count === 1 ? input.description : `${input.description} (${part.number}/${input.count})`,
-      amountCents: part.amountCents,
-      type: "expense",
-      occurredOn: part.occurredOn,
-      dueOn: part.dueOn,
-      status: part.number === 1 && input.firstPaid ? "paid" : part.occurredOn > today ? "planned" : "pending",
-      categoryId: input.categoryId,
-      accountId: input.accountId,
-      paymentMethod: input.paymentMethod,
-      notes: input.notes,
-    }),
-  );
-  const { error } = await supabase.from("transactions").insert(
-    rows.map((row, index) => ({
-      ...row,
-      installment_group_id: groupId,
-      installment_number: parts[index]?.number,
-      installment_total: input.count,
-    })),
-  );
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function createCardPurchase(input: {
-  description: string;
-  totalCents: number;
-  count: number;
-  purchasedOn: string;
-  categoryId?: string | null;
-  cardId: string;
-  closingDay: number;
-  dueDay: number;
-  notes?: string | null;
-}): Promise<void> {
-  await requireUserId();
-  const installments = planCardInstallments({
-    totalCents: input.totalCents,
-    count: input.count,
-    purchasedOn: input.purchasedOn,
-    closingDay: input.closingDay,
-    dueDay: input.dueDay,
-  });
-  const { error } = await supabase.rpc("create_card_purchase", {
-    p_payload: {
-      description: input.description.trim(),
-      category_id: input.categoryId || "",
-      credit_card_id: input.cardId,
-      notes: clean(input.notes) ?? "",
-      purchased_on: input.purchasedOn,
-      installments: installmentsForDatabase(installments),
-    },
-  });
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function saveAccount(input: {
-  name: string;
-  institution: string;
-  type: AccountType;
-  initialBalanceCents: number;
-  color: string;
-}, id?: string): Promise<void> {
-  const userId = await requireUserId();
-  if (input.name.trim().length < 2) throw new Error("Dê um nome para a conta.");
-  const row = {
-    user_id: userId,
-    name: input.name.trim(),
-    institution: input.institution.trim(),
-    type: input.type,
-    initial_balance_cents: input.initialBalanceCents,
-    color: input.color,
-  };
-  const { error } = id ? await supabase.from("accounts").update(row).eq("id", id) : await supabase.from("accounts").insert(row);
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function setAccountArchived(id: string, archived: boolean): Promise<void> {
-  await requireUserId();
-  const { error } = await supabase.from("accounts").update({ archived }).eq("id", id);
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function deleteAccount(id: string): Promise<"deleted" | "trashed"> {
-  await requireUserId();
-  const { error } = await supabase.from("accounts").delete().eq("id", id);
-  if (!error) return "deleted";
-  const current = await supabase.from("accounts").select("name").eq("id", id).maybeSingle();
-  const name = visibleAccountName(String(current.data?.name ?? "Conta"));
-  const archived = await supabase.from("accounts").update({ archived: true, name: trashAccountName(name) }).eq("id", id);
-  if (archived.error) throw new Error(friendlyDbError(error));
-  return "trashed";
-}
-
 export async function restoreAccount(id: string, name: string): Promise<void> {
   await requireUserId();
   const { error } = await supabase.from("accounts").update({ archived: false, name: visibleAccountName(name) }).eq("id", id);
   if (error) throw new Error(friendlyDbError(error));
 }
 
-export async function saveCard(input: {
-  name: string;
-  bank: string;
-  limitCents: number;
-  closingDay: number;
-  dueDay: number;
-  color: string;
-}, id?: string): Promise<void> {
-  const userId = await requireUserId();
-  if (input.name.trim().length < 2) throw new Error("Dê um nome para o cartão.");
-  if (input.closingDay < 1 || input.closingDay > 31 || input.dueDay < 1 || input.dueDay > 31) {
-    throw new Error("Fechamento e vencimento precisam ser dias entre 1 e 31.");
-  }
-  const row = {
-    user_id: userId,
-    name: input.name.trim(),
-    bank: input.bank.trim(),
-    limit_cents: input.limitCents,
-    closing_day: input.closingDay,
-    due_day: input.dueDay,
-    color: input.color,
-  };
-  const { error } = id ? await supabase.from("credit_cards").update(row).eq("id", id) : await supabase.from("credit_cards").insert(row);
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function setCardArchived(id: string, archived: boolean): Promise<void> {
-  await requireUserId();
-  const { error } = await supabase.from("credit_cards").update({ archived }).eq("id", id);
-  if (error) throw new Error(friendlyDbError(error));
-}
-
 export async function payInvoice(invoiceId: string, accountId: string, date: string): Promise<void> {
   await requireUserId();
   const { error } = await supabase.rpc("pay_invoice", { p_invoice_id: invoiceId, p_account_id: accountId, p_date: date });
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function undoInvoicePayment(invoiceId: string): Promise<void> {
-  await requireUserId();
-  const { error } = await supabase.rpc("undo_invoice_payment", { p_invoice_id: invoiceId });
   if (error) throw new Error(friendlyDbError(error));
 }
 
@@ -406,24 +255,28 @@ export async function saveRecurrence(input: RecurrenceInput, id?: string): Promi
   const { error } = id ? await supabase.from("recurrences").update(row).eq("id", id) : await supabase.from("recurrences").insert(row);
   if (error) throw new Error(friendlyDbError(error));
   if (id) {
-    const { error: resetError } = await supabase
-      .from("transactions")
-      .delete()
-      .eq("recurrence_id", id)
-      .in("status", ["planned", "pending"])
-      .gte("occurred_on", todayISO());
-    if (resetError) throw new Error(friendlyDbError(resetError));
-    const { error: futureError } = await supabase
-      .from("transactions")
-      .update({
-        description: input.description.trim(),
-        amount_cents: input.amountCents,
-        category_id: input.categoryId || null,
-        notes: clean(input.notes),
-      })
-      .eq("recurrence_id", id)
-      .in("status", ["planned", "pending"]);
-    if (futureError) throw new Error(friendlyDbError(futureError));
+    const open = await supabase.from("transactions").select("id, notes, occurred_on").eq("recurrence_id", id).in("status", ["planned", "pending"]);
+    if (open.error) throw new Error(friendlyDbError(open.error));
+    const kept = (open.data ?? []).filter((item) => !isTrashed(item.notes == null ? null : String(item.notes)));
+    const today = todayISO();
+    const upcoming = kept.filter((item) => String(item.occurred_on) >= today).map((item) => String(item.id));
+    const overdue = kept.filter((item) => String(item.occurred_on) < today).map((item) => String(item.id));
+    if (upcoming.length) {
+      const { error: resetError } = await supabase.from("transactions").delete().in("id", upcoming);
+      if (resetError) throw new Error(friendlyDbError(resetError));
+    }
+    if (overdue.length) {
+      const { error: overdueError } = await supabase
+        .from("transactions")
+        .update({
+          description: input.description.trim(),
+          amount_cents: input.amountCents,
+          category_id: input.categoryId || null,
+          notes: clean(input.notes),
+        })
+        .in("id", overdue);
+      if (overdueError) throw new Error(friendlyDbError(overdueError));
+    }
   }
 }
 
@@ -440,98 +293,6 @@ export async function setRecurrenceStatus(id: string, status: "active" | "paused
   }
   const { error } = await supabase.from("recurrences").update({ status }).eq("id", id);
   if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function saveCategory(name: string, kind: CategoryKind, color?: string): Promise<void> {
-  const userId = await requireUserId();
-  if (name.trim().length < 2) throw new Error("Informe o nome da categoria.");
-  const { error } = await supabase.from("categories").insert({ user_id: userId, name: name.trim(), kind, color: color || (kind === "income" ? "#0f766e" : "#1d4ed8") });
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function deleteCategory(id: string): Promise<void> {
-  await requireUserId();
-  const { error } = await supabase.from("categories").delete().eq("id", id);
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function saveGoal(input: {
-  name: string;
-  targetCents: number;
-  deadline?: string | null;
-  monthlyContributionCents: number;
-  color: string;
-}, id?: string): Promise<string> {
-  const userId = await requireUserId();
-  if (input.name.trim().length < 2) throw new Error("Dê um nome para a meta.");
-  if (input.targetCents <= 0) throw new Error("Informe o valor que você quer alcançar.");
-  const row = {
-    user_id: userId,
-    name: input.name.trim(),
-    target_cents: input.targetCents,
-    deadline: clean(input.deadline),
-    monthly_contribution_cents: Math.max(0, input.monthlyContributionCents),
-    color: input.color,
-  };
-  if (id) {
-    const { error } = await supabase.from("goals").update(row).eq("id", id);
-    if (error) throw new Error(friendlyDbError(error));
-    return id;
-  }
-  const { data, error } = await supabase.from("goals").insert(row).select("id").single();
-  if (error) throw new Error(friendlyDbError(error));
-  return String((data as Row).id);
-}
-
-export async function deleteGoal(id: string): Promise<void> {
-  await requireUserId();
-  const { error } = await supabase.from("goals").delete().eq("id", id);
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function addContribution(goalId: string, amountCents: number, date: string, notes: string): Promise<void> {
-  await requireUserId();
-  const { error } = await supabase.rpc("add_goal_contribution", {
-    p_goal_id: goalId,
-    p_amount: amountCents,
-    p_date: date,
-    p_notes: notes,
-  });
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function removeContribution(id: string): Promise<void> {
-  await requireUserId();
-  const { error } = await supabase.rpc("delete_goal_contribution", { p_id: id });
-  if (error) throw new Error(friendlyDbError(error));
-}
-
-export async function importStatement(accountId: string, rows: Array<{
-  occurredOn: string;
-  description: string;
-  amountCents: number;
-  type: "income" | "expense";
-  categoryId: string | null;
-  externalId: string | null;
-}>): Promise<void> {
-  const userId = await requireUserId();
-  const payload = rows.map((row) => ({
-    user_id: userId,
-    account_id: accountId,
-    description: row.description.trim(),
-    amount_cents: row.amountCents,
-    type: row.type,
-    occurred_on: row.occurredOn,
-    status: row.type === "income" ? "received" : "paid",
-    category_id: row.categoryId,
-    external_id: row.externalId,
-    payment_method: "transfer",
-    notes: "Importado do extrato",
-  }));
-  for (let index = 0; index < payload.length; index += 200) {
-    const { error } = await supabase.from("transactions").insert(payload.slice(index, index + 200));
-    if (error) throw new Error(friendlyDbError(error));
-  }
 }
 
 export async function saveProfileName(fullName: string): Promise<void> {

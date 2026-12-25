@@ -1,20 +1,23 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Button, EmptyState, Field, Input, Modal, MoneyField, MoneyText, PageHeader, Select } from "@/components/ui";
+import { Button, EmptyState, Field, Input, Modal, MoneyField, MoneyText, PageHeader, Select, useConfirm } from "@/components/ui";
 import { useFinance } from "@/context/FinanceContext";
 import { useToast } from "@/context/ToastContext";
 import { invoiceTotal } from "@/finance/engine";
-import { fixedBillDates } from "@/finance/recurrence";
-import { formatDateBR, todayISO } from "@/lib/dates";
+import { generationWindow, recurrenceDates } from "@/finance/recurrence";
+import { formatDateBR } from "@/lib/dates";
+import { FREQUENCIES, frequencyLabel, frequencyValue, parseFrequency } from "@/lib/labels";
 import { formatBRL } from "@/lib/money";
 import { enableDueNotices, dueNoticesEnabled } from "@/lib/dueNotice";
 import { errorMessage } from "@/lib/utils";
-import { moveToTrash, saveRecurrence, saveTransaction, setRecurrenceStatus } from "@/services/data";
+import { moveToTrash, payInvoice, saveRecurrence, saveTransaction, setRecurrenceStatus } from "@/services/data";
+import { ensureWallet } from "@/services/simpleSave";
 import type { Recurrence, Transaction } from "@/types/models";
 
 export function BillsPage() {
   const { data, today, refresh } = useFinance();
   const toast = useToast();
+  const { confirm, dialog } = useConfirm();
   const bills = data.transactions
     .filter((item) => (item.type === "income" && item.status !== "received") || (item.type === "expense" && !item.creditCardId && item.status !== "paid"))
     .sort((a, b) => (a.dueOn || a.occurredOn).localeCompare(b.dueOn || b.occurredOn));
@@ -44,12 +47,23 @@ export function BillsPage() {
     }
   }
 
+  async function settleInvoice(id: string, name: string, cents: number) {
+    if (!(await confirm(`Marcar a fatura ${name} de ${formatBRL(cents)} como paga hoje? O valor sai do saldo.`))) return;
+    try {
+      await payInvoice(id, await ensureWallet(data.accounts), today);
+      toast("Fatura paga. O valor sai do saldo.");
+      await refresh();
+    } catch (error) {
+      toast(errorMessage(error), "error");
+    }
+  }
+
   return (
     <div>
       <PageHeader title="Contas a pagar e receber" description="O que ainda não aconteceu. Verde entra, vermelho sai. Uma conta fixa se repete todo mês e o celular avisa no dia." action={<Button variant="secondary" className="w-full sm:w-auto" onClick={() => void enableDueNotices().then((ok) => toast(ok || dueNoticesEnabled() ? "Aviso ligado. No dia da conta, o celular mostra a notificação ao abrir o Contas." : "O navegador não permitiu o aviso.", ok ? "ok" : "error"))}>Avisar no celular</Button>} />
       <FixedBills />
       {!bills.length && !invoices.length ? (
-        <EmptyState title="Nada em aberto" text="Uma conta pendente aparece aqui. Exemplo: Internet, R$ 120, vence em 10/11." action={<Link className="text-sm text-accent" to="/despesas?novo=1">Lançar uma despesa pendente</Link>} />
+        <EmptyState title="Nada em aberto" text="Uma conta pendente aparece aqui. Exemplo: Internet, R$ 120, vence em 10/11." action={<Link className="text-sm text-accent" to="/?novo=gasto">Lançar uma despesa pendente</Link>} />
       ) : (
         <>
         <div className="space-y-3 md:hidden">
@@ -78,7 +92,7 @@ export function BillsPage() {
                 <p className={`mt-1 text-xs ${late ? "text-expense" : "text-muted"}`}>A pagar · {formatDateBR(invoice.dueOn)}{late ? " · vencida" : ""}</p>
                 <div className="mt-3 flex items-center justify-between gap-3">
                   <MoneyText cents={total} tone="expense" />
-                  <Link className="text-sm text-accent" to={`/cartoes/${invoice.creditCardId}`}>Pagar no cartão</Link>
+                  <Button variant="secondary" onClick={() => void settleInvoice(invoice.id, card?.name ?? "do cartão", total)}>Paguei</Button>
                 </div>
               </article>
             );
@@ -123,7 +137,7 @@ export function BillsPage() {
                     </td>
                     <td><MoneyText cents={total} tone="expense" /></td>
                     <td className={late ? "text-expense" : ""}>{formatDateBR(invoice.dueOn)}</td>
-                    <td className="px-4 text-right"><Link className="text-sm text-accent" to={`/cartoes/${invoice.creditCardId}`}>Pagar no cartão</Link></td>
+                    <td className="px-4 text-right"><Button variant="secondary" onClick={() => void settleInvoice(invoice.id, card?.name ?? "do cartão", total)}>Paguei</Button></td>
                   </tr>
                 );
               })}
@@ -132,6 +146,7 @@ export function BillsPage() {
         </div>
         </>
       )}
+      {dialog}
     </div>
   );
 }
@@ -139,54 +154,73 @@ export function BillsPage() {
 function FixedBills() {
   const { data, refresh } = useFinance();
   const toast = useToast();
+  const { confirm, dialog } = useConfirm();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Recurrence | null>(null);
-  const fixed = data.recurrences.filter((item) => item.type === "expense" && item.status === "active");
+  const fixed = data.recurrences.filter((item) => item.status !== "cancelled");
+
+  async function change(item: Recurrence, status: "active" | "cancelled") {
+    if (status === "cancelled" && !(await confirm(`Encerrar ${item.description}? Os próximos lançamentos vão para a lixeira.`))) return;
+    try {
+      await setRecurrenceStatus(item.id, status);
+      await refresh();
+      toast(status === "active" ? "Conta fixa retomada." : "Conta fixa encerrada. Os próximos lançamentos foram para a lixeira.");
+    } catch (error) {
+      toast(errorMessage(error), "error");
+    }
+  }
 
   return (
-    <section className="mt-4 rounded-lg border border-line bg-surface p-4">
+    <section className="mb-4 rounded-3xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">Contas fixas</h2>
-          <p className="text-sm text-muted">Aluguel, internet, luz. O mesmo valor entra em todos os meses, no dia que você escolher. Dá para mudar o nome, o valor e o dia depois.</p>
+          <p className="text-sm text-muted">Aluguel, internet, salário. O mesmo valor se repete na data que você escolher.</p>
         </div>
         <Button className="w-full sm:w-auto" onClick={() => { setEditing(null); setOpen(true); }}>Nova conta fixa</Button>
       </div>
       <div className="mt-4 space-y-2">
         {fixed.length ? fixed.map((item) => (
-          <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3 py-3">
+          <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line px-3 py-3">
             <div>
               <p className="font-medium">{item.description}</p>
-              <p className="text-sm text-muted">Todo dia {item.dayOfMonth ?? Number(item.startOn.slice(8, 10))} · a partir de {formatDateBR(item.startOn)}</p>
+              <p className="text-sm text-muted">{frequencyLabel(item.frequency, item.interval)} · {item.type === "income" ? "entra" : "sai"} · a partir de {formatDateBR(item.startOn)}{item.status === "paused" ? " · pausada" : ""}</p>
             </div>
             <div className="flex items-center gap-3">
-              <MoneyText cents={item.amountCents} tone="expense" />
+              <MoneyText cents={item.amountCents} tone={item.type === "income" ? "income" : "expense"} />
+              {item.status === "paused" ? <button type="button" className="text-sm text-accent" onClick={() => void change(item, "active")}>Retomar</button> : null}
               <button type="button" className="text-sm text-accent" onClick={() => { setEditing(item); setOpen(true); }}>Editar</button>
-              <button type="button" className="text-sm text-expense" onClick={() => void setRecurrenceStatus(item.id, "cancelled").then(() => refresh()).then(() => toast("Conta fixa encerrada. Os próximos meses saem da lista.")).catch((error) => toast(errorMessage(error), "error"))}>Encerrar</button>
+              <button type="button" className="text-sm text-expense" onClick={() => void change(item, "cancelled")}>Encerrar</button>
             </div>
           </div>
-        )) : <p className="text-sm text-muted">Nenhuma conta fixa. Uma conta avulsa continua em Despesas, com a data que você colocar.</p>}
+        )) : <p className="text-sm text-muted">Nenhuma conta fixa. Um gasto avulso continua no Calendário.</p>}
       </div>
       {open ? <FixedForm key={editing?.id ?? "nova"} recurrence={editing} onClose={() => setOpen(false)} /> : null}
+      {dialog}
     </section>
   );
 }
 
 function FixedForm({ recurrence, onClose }: { recurrence: Recurrence | null; onClose: () => void }) {
-  const { data, refresh } = useFinance();
+  const { data, today, refresh } = useFinance();
   const toast = useToast();
+  const accounts = data.accounts.filter((item) => !item.archived || item.id === recurrence?.accountId);
+  const onCard = Boolean(recurrence?.creditCardId);
+  const [type, setType] = useState<"income" | "expense">(recurrence?.type ?? "expense");
   const [description, setDescription] = useState(recurrence?.description ?? "");
   const [amount, setAmount] = useState<number | null>(recurrence?.amountCents ?? null);
-  const [date, setDate] = useState(recurrence?.startOn ?? todayISO());
-  const [categoryId, setCategoryId] = useState(recurrence?.categoryId ?? data.categories.find((item) => item.kind === "expense")?.id ?? "");
-  const [accountId, setAccountId] = useState(recurrence?.accountId ?? data.accounts[0]?.id ?? "");
+  const [date, setDate] = useState(recurrence?.startOn ?? today);
+  const [frequency, setFrequency] = useState(recurrence ? frequencyValue(recurrence.frequency, recurrence.interval) : "monthly:1");
+  const [categoryId, setCategoryId] = useState(recurrence?.categoryId ?? "");
+  const [accountId, setAccountId] = useState(recurrence?.accountId ?? accounts[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
-  const months = date ? fixedBillDates(date, todayISO()) : [];
+  const range = generationWindow(today);
+  const days = date ? recurrenceDates({ ...parseFrequency(frequency), startOn: date, endOn: recurrence?.endOn ?? null, dayOfMonth: Number(date.slice(8, 10)) }, range.from, range.until) : [];
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!description.trim() || amount == null || !date || !accountId) {
-      toast("Preencha nome, valor, dia e conta.", "error");
+    if (!description.trim() || amount == null || !date) {
+      toast("Preencha nome, valor e data.", "error");
       return;
     }
     setBusy(true);
@@ -194,14 +228,17 @@ function FixedForm({ recurrence, onClose }: { recurrence: Recurrence | null; onC
       await saveRecurrence({
         description: description.trim(),
         amountCents: amount,
-        type: "expense",
+        type,
         categoryId: categoryId || null,
-        accountId,
-        frequency: "monthly",
-        interval: 1,
+        accountId: onCard ? null : accountId || await ensureWallet(data.accounts),
+        creditCardId: recurrence?.creditCardId ?? null,
+        ...parseFrequency(frequency),
         startOn: date,
+        endOn: recurrence?.endOn ?? null,
+        paymentMethod: recurrence?.paymentMethod ?? null,
+        notes: recurrence?.notes ?? null,
       }, recurrence?.id);
-      toast(recurrence ? "Conta fixa atualizada. Todos os meses usam o novo nome, valor e dia." : "Conta fixa criada. Ela entra em todos os meses, neste dia.");
+      toast(recurrence ? "Conta fixa atualizada. Os próximos lançamentos usam os novos dados." : "Conta fixa criada.");
       onClose();
       await refresh();
     } catch (error) {
@@ -213,13 +250,17 @@ function FixedForm({ recurrence, onClose }: { recurrence: Recurrence | null; onC
 
   return (
     <Modal title={recurrence ? "Editar conta fixa" : "Nova conta fixa"} onClose={onClose}>
-      <form className="space-y-4" onSubmit={(event) => void submit(event)} key={recurrence?.id ?? "nova"}>
-        <Field label="Nome"><Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Exemplo: Internet" required /></Field>
+      <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+        {onCard ? <p className="text-sm text-muted">Esta conta é cobrada no cartão {data.cards.find((item) => item.id === recurrence?.creditCardId)?.name ?? ""} e entra na fatura.</p> : (
+          <Field label="Tipo"><Select value={type} onChange={(event) => { setType(event.target.value === "income" ? "income" : "expense"); setCategoryId(""); }}><option value="expense">Gasto</option><option value="income">Recebido</option></Select></Field>
+        )}
+        <Field label="Nome"><Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder={type === "income" ? "Exemplo: Salário" : "Exemplo: Internet"} required /></Field>
         <MoneyField label="Valor" value={amount} onChange={setAmount} />
-        <Field label="Dia do mês" hint="Esse dia vale para todos os meses. Se mudar a data, os próximos meses passam para o novo dia."><Input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></Field>
-        {months.length ? <div className="max-h-48 overflow-y-auto rounded-2xl border border-line p-3 text-sm">{months.map((day) => <p key={day} className="flex justify-between gap-3 py-1"><span>{formatDateBR(day)}</span><span>{amount == null ? "—" : formatBRL(amount)}</span></p>)}</div> : null}
-        <Field label="Categoria"><Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>{data.categories.filter((item) => item.kind === "expense").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
-        <Field label="Conta que vai pagar"><Select value={accountId} onChange={(event) => setAccountId(event.target.value)}>{data.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
+        <Field label="Repete"><Select value={frequency} onChange={(event) => setFrequency(event.target.value)}>{FREQUENCIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></Field>
+        <Field label="Começa em" hint="As próximas datas seguem este dia."><Input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></Field>
+        {days.length ? <div className="max-h-48 overflow-y-auto rounded-2xl border border-line p-3 text-sm">{days.map((day) => <p key={day} className="flex justify-between gap-3 py-1"><span>{formatDateBR(day)}</span><span>{amount == null ? "—" : formatBRL(amount)}</span></p>)}</div> : null}
+        <Field label="Categoria"><Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}><option value="">Sem categoria</option>{data.categories.filter((item) => item.kind === type).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
+        {!onCard && accounts.length > 1 ? <Field label="Conta"><Select value={accountId} onChange={(event) => setAccountId(event.target.value)}>{accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field> : null}
         <Button type="submit" disabled={busy}>{busy ? "Salvando..." : "Salvar"}</Button>
       </form>
     </Modal>

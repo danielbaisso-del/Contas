@@ -1,5 +1,5 @@
 import { addDays, addMonthsKeepingDay, parseISODate, todayISO } from "@/lib/dates";
-import type { Recurrence } from "@/types/models";
+import type { Recurrence, Transaction } from "@/types/models";
 
 export function recurrenceDates(recurrence: Pick<Recurrence, "frequency" | "interval" | "startOn" | "endOn" | "dayOfMonth">, from: string, until: string): string[] {
   const dates: string[] = [];
@@ -40,6 +40,18 @@ export function recurrenceDates(recurrence: Pick<Recurrence, "frequency" | "inte
   return dates;
 }
 
+// Marcar como pago troca a data do lançamento para hoje; o vencimento guarda o dia
+// original. Sem ele, o mesmo mês seria criado de novo. No cartão, dueOn é o da fatura.
+export function coveredOccurrences(transactions: Array<Pick<Transaction, "recurrenceId" | "occurredOn" | "dueOn" | "creditCardId">>): Set<string> {
+  const keys = new Set<string>();
+  for (const item of transactions) {
+    if (!item.recurrenceId) continue;
+    keys.add(`${item.recurrenceId}|${item.occurredOn}`);
+    if (item.dueOn && !item.creditCardId) keys.add(`${item.recurrenceId}|${item.dueOn}`);
+  }
+  return keys;
+}
+
 export function defaultStatusFor(type: "income" | "expense", occurredOn: string, today = todayISO()): "planned" | "pending" | "paid" | "received" {
   if (occurredOn > today) return "planned";
   return type === "income" ? "received" : "paid";
@@ -54,15 +66,4 @@ export function generationWindow(today = todayISO()): { from: string; until: str
     from: addMonthsKeepingDay(`${today.slice(0, 7)}-01`, -5, 1),
     until: addMonthsKeepingDay(today, 24, parseISODate(today).getDate()),
   };
-}
-
-export function fixedBillDates(startOn: string, today = todayISO()): string[] {
-  const { from, until } = generationWindow(today);
-  return recurrenceDates({
-    frequency: "monthly",
-    interval: 1,
-    startOn,
-    endOn: null,
-    dayOfMonth: Number(startOn.slice(8, 10)),
-  }, from, until);
 }

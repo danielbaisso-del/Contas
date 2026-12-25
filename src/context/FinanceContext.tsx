@@ -53,7 +53,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const created = await syncRecurrences({ ...workspace.data, transactions: [...workspace.data.transactions, ...workspace.trash.transactions] }, today);
         if (created > 0) {
           workspace = await loadWorkspace(session.user.id);
-          toast(`${created} lançamento(s) recorrente(s) foram preparados até os próximos 12 meses.`);
+          toast(`${created} lançamento(s) recorrente(s) foram preparados até os próximos 24 meses.`);
         }
       } catch (syncError) {
         toast(errorMessage(syncError, "Não consegui atualizar as recorrências."), "error");

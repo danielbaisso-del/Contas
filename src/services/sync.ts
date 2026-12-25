@@ -1,5 +1,5 @@
 import { planCardInstallments } from "@/finance/installments";
-import { generatedStatus, generationWindow, recurrenceDates } from "@/finance/recurrence";
+import { coveredOccurrences, generatedStatus, generationWindow, recurrenceDates } from "@/finance/recurrence";
 import { friendlyDbError } from "@/lib/utils";
 import { mapInvoice } from "@/services/mappers";
 import { requireUserId } from "@/services/session";
@@ -9,7 +9,7 @@ import type { FinanceData } from "@/types/models";
 export async function syncRecurrences(data: FinanceData, today: string): Promise<number> {
   const userId = await requireUserId();
   const { from, until } = generationWindow(today);
-  const existing = new Set(data.transactions.filter((item) => item.recurrenceId).map((item) => `${item.recurrenceId}|${item.occurredOn}`));
+  const existing = coveredOccurrences(data.transactions);
   const invoices = [...data.invoices];
   const newInvoices: Array<Record<string, string>> = [];
   const pending: Array<{ invoiceKey: string | null; row: Record<string, unknown> }> = [];
