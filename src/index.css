@@ -25,6 +25,9 @@
   --sidebar-muted: #93a4bd;
   --sidebar-active: rgba(121, 167, 255, 0.16);
   color-scheme: light;
+  /* Espaço das barras do celular. --bar-* vem de src/lib/safeArea.ts, para aparelhos que informam zero. */
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--bar-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--bar-bottom, 0px));
 }
 
 .dark {
@@ -498,6 +501,16 @@ button {
     min-width: 0;
     min-height: 44px;
   }
+}
+
+/* Fundo liso atrás do relógio e dos ícones, para a página não rolar por baixo deles. */
+.status-strip {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 40;
+  height: var(--safe-top);
+  background: var(--canvas);
+  pointer-events: none;
 }
 
 /* Celular deitado com recorte de câmera na lateral. */

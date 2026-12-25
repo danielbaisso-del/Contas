@@ -96,10 +96,10 @@ export function AppLayout() {
 
   return (
     <GuideProvider>
-    <div className="min-h-screen bg-canvas text-ink">
-      <aside className="fixed inset-y-0 left-0 hidden w-64 lg:block">{sidebar}</aside>
+    <div className="min-h-[100dvh] bg-canvas text-ink">
+      <aside className="fixed inset-y-0 left-0 hidden w-64 bg-sidebar pb-[var(--safe-bottom)] pt-[var(--safe-top)] lg:block">{sidebar}</aside>
       <div className="lg:pl-64">
-        <header className="[@media(max-height:500px)]:static sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-canvas/90 px-3 py-2 backdrop-blur sm:px-4 sm:py-3 md:px-8" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
+        <header className="[@media(max-height:500px)]:static sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-canvas/90 px-3 py-2 backdrop-blur sm:px-4 sm:py-3 md:px-8" style={{ paddingTop: "calc(var(--safe-top) + 0.5rem)" }}>
           <p className="font-semibold lg:hidden">Contas</p>
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             <Button variant="secondary" className="min-h-10 px-3 py-2" onClick={() => navigate("/?novo=recebido")}>Recebi</Button>
@@ -108,13 +108,13 @@ export function AppLayout() {
             <button className="press hidden h-10 w-10 place-items-center rounded-xl border border-line sm:grid" onClick={toggle} aria-label="Alternar tema">{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</button>
           </div>
         </header>
-        <main className="px-4 py-5 pb-32 md:px-8 lg:pb-10">
+        <main className="px-4 pt-5 pb-[calc(8rem+var(--safe-bottom))] md:px-8 lg:pb-[calc(2.5rem+var(--safe-bottom))]">
           {loading ? <Skeleton /> : null}
           {!loading && error ? <div className="rounded-3xl border border-line bg-surface p-6 text-sm leading-6">{error}</div> : null}
           {!loading && !error ? <div key={pathname} className="rise mx-auto max-w-6xl"><Outlet /></div> : null}
         </main>
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Seções">
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface lg:hidden" style={{ paddingBottom: "var(--safe-bottom)", paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }} aria-label="Seções">
         <div className="relative mx-auto grid max-w-lg grid-cols-5 px-2 py-2 [@media(max-height:500px)]:max-w-2xl [@media(max-height:500px)]:py-1">
           <span aria-hidden="true" className="absolute inset-y-2 left-2 [@media(max-height:500px)]:inset-y-1 w-[calc((100%-1rem)/5)] rounded-2xl bg-accent transition-transform duration-300 ease-out" style={{ transform: `translateX(${current * 100}%)` }} />
           {tabs.map((item) => (

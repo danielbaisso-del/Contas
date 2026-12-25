@@ -12,10 +12,21 @@ import { previewAnswer, previewReady } from "@/domain/launchDraft";
 import { simpleChips } from "@/domain/simpleEntry";
 import { isSkip } from "@/domain/guide";
 import { todayISO } from "@/lib/dates";
+import { safeArea } from "@/lib/safeArea";
 import { errorMessage } from "@/lib/utils";
 import { askAssistant } from "@/services/ai";
 import { loadAssistantMessages, saveAssistantMessage } from "@/services/data";
 import { Button } from "@/components/ui";
+
+/** Mantém o botão arrastado dentro da tela, fora do menu e das barras do celular. */
+function keepBubbleInside(point: { x: number; y: number }) {
+  const bars = safeArea();
+  const bottom = window.innerHeight - bars.bottom - (window.innerWidth < 1024 ? 150 : 72);
+  return {
+    x: Math.max(bars.left + 8, Math.min(point.x, window.innerWidth - bars.right - 72)),
+    y: Math.max(bars.top + 8, Math.min(point.y, bottom)),
+  };
+}
 
 interface ChatItem {
   id: string;
@@ -73,8 +84,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { x?: number; y?: number };
       if (typeof parsed.x === "number" && typeof parsed.y === "number") {
-        const maxY = window.innerWidth < 1024 ? window.innerHeight - 150 : window.innerHeight - 72;
-        return { x: Math.min(parsed.x, window.innerWidth - 72), y: Math.min(parsed.y, maxY) };
+        return keepBubbleInside({ x: parsed.x, y: parsed.y });
       }
     } catch { /* a bolha começa no canto */ }
     return null;
@@ -88,10 +98,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
 
   // Ao girar o aparelho, o botão arrastado volta para dentro da tela.
   useEffect(() => {
-    const keepInside = () => setBubble((current) => current ? {
-      x: Math.max(8, Math.min(current.x, window.innerWidth - 72)),
-      y: Math.max(8, Math.min(current.y, window.innerHeight - (window.innerWidth < 1024 ? 150 : 72))),
-    } : null);
+    const keepInside = () => setBubble((current) => current ? keepBubbleInside(current) : null);
     window.addEventListener("resize", keepInside);
     return () => window.removeEventListener("resize", keepInside);
   }, []);
@@ -255,8 +262,8 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     <GuideContext.Provider value={{ openGuide, focusChart }}>
       {children}
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 sm:items-center sm:p-4 [@media(max-height:500px)]:p-0">
-          <div className="sheet-up flex h-[100dvh] max-h-[100dvh] w-full flex-col border border-line bg-surface shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:max-w-lg sm:rounded-3xl [@media(max-height:500px)]:h-[100dvh] [@media(max-height:500px)]:max-h-[100dvh] [@media(max-height:500px)]:max-w-none [@media(max-height:500px)]:rounded-none" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 [--chat-bottom:var(--safe-bottom)] [--chat-top:var(--safe-top)] sm:items-center sm:px-4 sm:pb-[max(1rem,var(--safe-bottom))] sm:pt-[max(1rem,var(--safe-top))] sm:[--chat-bottom:0px] sm:[--chat-top:0px] [@media(max-height:500px)]:p-0 [@media(max-height:500px)]:[--chat-bottom:var(--safe-bottom)] [@media(max-height:500px)]:[--chat-top:var(--safe-top)]">
+          <div className="sheet-up flex h-[100dvh] max-h-[100dvh] w-full flex-col border border-line bg-surface shadow-2xl sm:h-auto sm:max-h-full sm:max-w-lg sm:rounded-3xl [@media(max-height:500px)]:h-[100dvh] [@media(max-height:500px)]:max-h-[100dvh] [@media(max-height:500px)]:max-w-none [@media(max-height:500px)]:rounded-none" style={{ paddingTop: "var(--chat-top)", paddingBottom: "var(--chat-bottom)", paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}>
             <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 [@media(max-height:500px)]:items-center [@media(max-height:500px)]:py-1">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-accent [@media(max-height:500px)]:hidden">Assistente</p>
@@ -280,7 +287,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
               ) : null}
               {notice ? <p className="rounded-2xl bg-income-soft px-4 py-3 text-sm leading-6 text-income">{notice}</p> : null}
             </div>
-            <div className="space-y-3 border-t border-line px-4 py-3 sm:px-5 sm:py-4 [@media(max-height:500px)]:flex [@media(max-height:500px)]:items-end [@media(max-height:500px)]:gap-2 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:py-2" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+            <div className="space-y-3 border-t border-line px-4 py-3 sm:px-5 sm:py-4 [@media(max-height:500px)]:flex [@media(max-height:500px)]:items-end [@media(max-height:500px)]:gap-2 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:py-2">
               <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [@media(max-height:500px)]:hidden">
                 {(followUps.length ? followUps.map((label) => ({ label, text: label, fresh: false })) : (group ? GROUP_ACTIONS : ACTIONS).map((action) => ({ ...action, fresh: true }))).map((action) => (
                   <button key={action.label} className="press min-h-10 shrink-0 rounded-full border border-line bg-surface-2 px-3.5 text-sm font-medium" disabled={loading} type="button" onClick={() => { if (action.fresh) { setInterview(null); setAccountMode(false); } void send(action.text, { fresh: action.fresh }); }}>{action.label}</button>
@@ -300,7 +307,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
         </div>
       ) : (
         <button
-          className={`attention fixed z-40 grid h-14 w-14 touch-none place-items-center rounded-full bg-accent text-white shadow-2xl sm:h-16 sm:w-16 ${bubble ? "" : "bottom-[calc(5.75rem+env(safe-area-inset-bottom))] right-4 lg:bottom-5"}`}
+          className={`attention fixed z-40 grid h-14 w-14 touch-none place-items-center rounded-full bg-accent text-white shadow-2xl sm:h-16 sm:w-16 ${bubble ? "" : "bottom-[calc(5.75rem+var(--safe-bottom))] right-[calc(1rem+env(safe-area-inset-right))] lg:bottom-[calc(1.25rem+var(--safe-bottom))]"}`}
           style={bubble ? { left: bubble.x, top: bubble.y } : undefined}
           type="button"
           aria-label="Falar com a IA"
@@ -313,10 +320,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
             const current = drag.current;
             if (!current) return;
             if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 6) current.moved = true;
-            const bottomLimit = window.innerWidth < 1024 ? 150 : 72;
-            const x = Math.min(window.innerWidth - 64, Math.max(8, event.clientX - current.offsetX));
-            const y = Math.min(window.innerHeight - bottomLimit, Math.max(8, event.clientY - current.offsetY));
-            setBubble({ x, y });
+            setBubble(keepBubbleInside({ x: event.clientX - current.offsetX, y: event.clientY - current.offsetY }));
           }}
           onPointerUp={() => {
             const moved = drag.current?.moved ?? false;

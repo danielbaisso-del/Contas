@@ -133,8 +133,8 @@ export function Modal({ title, children, onClose, wide = false }: { title: strin
     };
   }, [onClose]);
   return createPortal(
-    <div className="fade-in fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 sm:items-center sm:p-4" onMouseDown={onClose}>
-      <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cx("sheet-up outline-none max-h-[92dvh] w-full overflow-y-auto overflow-x-hidden rounded-t-3xl border border-line bg-surface p-5 shadow-2xl sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-xl")} style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }} onMouseDown={(event) => event.stopPropagation()}>
+    <div className="fade-in fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 sm:items-center sm:px-4 sm:pb-[max(1rem,var(--safe-bottom))] sm:pt-[max(1rem,var(--safe-top))]" onMouseDown={onClose}>
+      <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cx("sheet-up outline-none max-h-[min(92dvh,calc(100dvh-var(--safe-top)-0.75rem))] sm:max-h-full w-full overflow-y-auto overflow-x-hidden rounded-t-3xl border border-line bg-surface p-5 shadow-2xl sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-xl")} style={{ paddingBottom: "calc(var(--safe-bottom) + 1.25rem)" }} onMouseDown={(event) => event.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 className="min-w-0 break-words text-lg font-semibold">{title}</h2>
           <button type="button" className="press -mt-1.5 grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-2" onClick={onClose} aria-label="Fechar"><X size={18} /></button>

@@ -14,7 +14,7 @@ import { TrashPage } from "@/pages/TrashPage";
 import type { ReactNode } from "react";
 
 function Opening() {
-  return <div role="status" className="grid min-h-screen place-items-center"><div className="text-center"><p className="shimmer text-2xl font-semibold text-accent">Contas</p><p className="mt-2 text-sm text-muted">Carregando sua sessão...</p></div></div>;
+  return <div role="status" className="grid min-h-[100dvh] place-items-center"><div className="text-center"><p className="shimmer text-2xl font-semibold text-accent">Contas</p><p className="mt-2 text-sm text-muted">Carregando sua sessão...</p></div></div>;
 }
 
 function Private({ children }: { children: ReactNode }) {

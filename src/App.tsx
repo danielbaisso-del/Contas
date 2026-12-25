@@ -21,6 +21,7 @@ export function App() {
       <ToastProvider>
         <AuthProvider>
           <Gate />
+          <div className="status-strip" aria-hidden="true" />
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>

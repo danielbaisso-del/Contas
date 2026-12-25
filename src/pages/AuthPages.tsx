@@ -35,7 +35,7 @@ function AuthShell({ title, text, children }: { title: string; text: string; chi
         </ol>
         <p className="text-xs text-sidebar-muted">Nada é inventado. Cada valor nasce de um lançamento seu.</p>
       </section>
-      <section className="flex items-center justify-center px-5 py-8" style={{ paddingTop: "max(2rem, env(safe-area-inset-top))", paddingBottom: "max(2rem, env(safe-area-inset-bottom))" }}>
+      <section className="flex items-center justify-center px-5 py-8" style={{ paddingTop: "calc(var(--safe-top) + 2rem)", paddingBottom: "calc(var(--safe-bottom) + 2rem)" }}>
         <div className="rise w-full max-w-md">
           <p className="mb-6 text-lg font-semibold lg:hidden">Contas</p>
           <div className="mb-6 flex items-center justify-between">
