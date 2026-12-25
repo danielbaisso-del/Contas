@@ -1,4 +1,4 @@
-import { cardCommittedCents, monthIncome, monthSpending, openInvoicesTotal, pendingBills, projectCash, totalBalance, accountBalance } from "@/finance/engine";
+import { cardCommittedCents, monthIncome, monthSpending, openInvoicesTotal, pendingBills, projectCash, settleDue, totalBalance, accountBalance } from "@/finance/engine";
 import { currentMonth, monthRange, todayISO } from "@/lib/dates";
 import { mapAccount, mapCard, mapInvoice, mapTransaction } from "@/services/mappers";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -86,7 +86,7 @@ export async function handleAdmin(req: NodeRequest, res: NodeResponse): Promise<
       .map((account) => {
         const accounts = (accountsByUser.get(account.id) ?? []).map(mapAccount);
         const cards = (cardsByUser.get(account.id) ?? []).map(mapCard);
-        const transactions = (transactionsByUser.get(account.id) ?? []).map(mapTransaction);
+        const transactions = settleDue((transactionsByUser.get(account.id) ?? []).map(mapTransaction), today);
         const invoices = (invoicesByUser.get(account.id) ?? []).map(mapInvoice);
         const pending = pendingBills(transactions, month, today);
         return {

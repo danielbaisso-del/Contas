@@ -1,6 +1,6 @@
 export function HelpPage() {
   const blocks = [
-    ["Saldo disponível", "É o dinheiro que já está nas suas contas. Ele começa no saldo inicial e muda apenas com receita recebida, despesa paga, transferência concluída e pagamento de fatura."],
+    ["Saldo disponível", "É o dinheiro que já está nas suas contas. Ele começa no saldo inicial e muda apenas com receita recebida, despesa paga, transferência concluída e pagamento de fatura. Um lançamento com data futura entra sozinho quando a data chega."],
     ["Saldo previsto", "É o saldo disponível mais o que ainda deve entrar e menos o que ainda deve sair até a data escolhida. Conta vencida e fatura atrasada também entram, porque continuam em aberto."],
     ["Despesa de cartão", "A compra no cartão aparece nos gastos e na fatura, mas não sai da conta na hora. Quando você paga a fatura, o dinheiro sai da conta e a obrigação do cartão acaba. O gasto não é contado duas vezes."],
     ["Transferência", "Mover dinheiro entre suas contas não é receita nem despesa. O total permanece igual; só muda a conta em que ele está."],

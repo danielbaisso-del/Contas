@@ -1,4 +1,4 @@
-import { buildDashboard } from "@/finance/engine";
+import { buildDashboard, settleDue } from "@/finance/engine";
 import { monthKey, todayISO } from "@/lib/dates";
 import { normalizeText } from "@/lib/utils";
 import { mapAccount, mapCard, mapCategory, mapInvoice, mapRecurrence, mapTransaction } from "@/services/mappers";
@@ -76,7 +76,7 @@ function dataFor(userId: string, packed: {
     accounts: own(packed.accounts).map(mapAccount),
     categories: own(packed.categories).map(mapCategory),
     cards: own(packed.cards).map(mapCard),
-    transactions: own(packed.transactions).map((row) => ({ ...mapTransaction(row), notes: null, externalId: null })),
+    transactions: settleDue(own(packed.transactions).map((row) => ({ ...mapTransaction(row), notes: null, externalId: null })), todayISO()),
     recurrences: own(packed.recurrences).map((row) => ({ ...mapRecurrence(row), notes: null })),
     invoices: own(packed.invoices).map(mapInvoice),
     goals: [],

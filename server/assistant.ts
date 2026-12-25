@@ -4,7 +4,7 @@ import { explicitDate, inferEntry, readAmountCents, rememberedText } from "@/dom
 import { launchItems, plainName } from "@/domain/launches";
 import { conductSimple } from "@/domain/simpleEntry";
 import { resolveAmountCents, suggestCategory } from "@/domain/resolveText";
-import { accountBalance } from "@/finance/engine";
+import { settleDue, accountBalance } from "@/finance/engine";
 import { planBankInstallments, planCardInstallments, installmentsForDatabase } from "@/finance/installments";
 import { formatDateBR, monthKey, todayISO } from "@/lib/dates";
 import { accountTypeLabel, COLORS } from "@/lib/labels";
@@ -80,7 +80,7 @@ async function loadData(token: string): Promise<FinanceData> {
     accounts: accounts.map(mapAccount).filter((account) => !isTrashedAccount(account)),
     categories: categories.map(mapCategory),
     cards: cards.map(mapCard),
-    transactions: transactions.map(mapTransaction).filter((item) => !isTrashed(item.notes)),
+    transactions: settleDue(transactions.map(mapTransaction).filter((item) => !isTrashed(item.notes)), todayISO()),
     recurrences: recurrences.map(mapRecurrence),
     invoices: invoices.map(mapInvoice),
     goals: [],
