@@ -68,7 +68,7 @@ export function PontoPage() {
 
       <div key={tab} className="ponto-in">
         {tab === "today" ? <TodayPanel now={now} work={work} onEdit={setEditing} /> : null}
-        {tab === "days" ? <DaysPanel month={month} setMonth={setMonth} today={today} work={work} onEdit={setEditing} /> : null}
+        {tab === "days" ? <DaysPanel month={month} setMonth={setMonth} today={today} work={work} onEdit={setEditing} onOpenPay={() => setTab("pay")} /> : null}
         {tab === "pay" ? <PayPanel month={month} setMonth={setMonth} today={today} work={work} onEdit={setEditing} /> : null}
         {tab === "off" ? <TimeOffPanel today={today} work={work} onEdit={setEditing} /> : null}
       </div>
@@ -78,7 +78,7 @@ export function PontoPage() {
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-muted">
           <li>Em <strong className="text-ink">Hoje</strong>, escolha <strong className="text-ink">Só marcar o dia</strong> para dizer apenas se trabalhou ou folgou, ou <strong className="text-ink">Marcar horários</strong> para bater cada ponto.</li>
           <li>Em <strong className="text-ink">Dias</strong>, escolha Trabalhei ou Folga e toque nos dias do calendário. As folgas são nos dias que você quiser.</li>
-          <li>Em <strong className="text-ink">Saldo</strong>, veja quanto você tem a receber: semana com 1 folga soma R$ 120,00 e semana sem folga soma R$ 240,00. Dá para corrigir o valor.</li>
+          <li>Se você trabalhou e vai receber a folga, abra o dia e marque <strong className="text-ink">Receber folga</strong>. Cada dia marcado soma R$ 120,00. O total do mês aparece em Dias e em Saldo, e dá para corrigir.</li>
           <li>Quem marca os horários também vê a hora extra: é o que passar de {formatDuration(work.settings.dailyMinutes)} por dia, fora o descanso.</li>
           <li>Em <strong className="text-ink">Folgas</strong>, marque vários dias de uma vez, com férias, feriado e atestado. Se quiser, guarde a foto do papel de ponto no dia.</li>
         </ol>

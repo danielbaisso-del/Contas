@@ -4,7 +4,7 @@ import { KINDS, WEEKDAYS } from "@/components/ponto/labels";
 import { useMarks } from "@/components/ponto/useMarks";
 import type { WorkState } from "@/components/ponto/useWork";
 import { Button } from "@/components/ui";
-import { PUNCH_FIELDS, blankDay, dayMark, formatBalance, formatDuration, hasPunch, monthCsv, summarizeDay, summarizeMonth, summarizeWeek, type WorkKind } from "@/domain/workday";
+import { LOST_DAY_OFF_CENTS, PUNCH_FIELDS, blankDay, dayMark, formatBalance, formatDuration, hasPunch, monthCsv, receivesDayOff, summarizeDay, summarizeMonth, summarizePay, type WorkKind } from "@/domain/workday";
 import { calendarCells, formatDateBR, formatMonthLabel, parseISODate, shiftMonth } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { cx, downloadText } from "@/lib/utils";
@@ -25,9 +25,10 @@ const LEGEND = [
   { label: "Sem a saída", tone: "border-dashed border-warning" },
 ];
 
-export function DaysPanel({ month, setMonth, today, work, onEdit }: { month: string; setMonth: (month: string) => void; today: string; work: WorkState; onEdit: (workOn: string) => void }) {
+export function DaysPanel({ month, setMonth, today, work, onEdit, onOpenPay }: { month: string; setMonth: (month: string) => void; today: string; work: WorkState; onEdit: (workOn: string) => void; onOpenPay: () => void }) {
   const { days, settings, photos } = work;
   const summary = summarizeMonth(month, days, settings, today);
+  const pay = summarizePay(month, days, work.adjustments[month] ?? 0, today);
   const [tool, setTool] = useState<Tool>("open");
   const { mark, saving } = useMarks(work, today);
   const unfinished = new Set(summary.unfinished);
@@ -51,6 +52,17 @@ export function DaysPanel({ month, setMonth, today, work, onEdit }: { month: str
         <button className="p-3.5" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês"><ChevronRight size={20} /></button>
       </div>
 
+      <section className="rounded-2xl border border-line bg-surface px-4 py-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs text-muted">A receber neste mês</p>
+            <p className="text-2xl font-semibold">{formatBRL(pay.totalCents)}</p>
+            <p className="text-xs leading-5 text-muted">{pay.paidDays.length ? `${pay.paidDays.length} ${pay.paidDays.length === 1 ? "dia" : "dias"} × ${formatBRL(LOST_DAY_OFF_CENTS)}${pay.adjustmentCents ? ", com a sua correção" : ""}. Abra o dia para marcar ou tirar.` : "Abra um dia trabalhado e marque Receber folga."}</p>
+          </div>
+          <Button variant="secondary" className="shrink-0 px-3 py-2 text-xs" onClick={onOpenPay}>Alterar</Button>
+        </div>
+      </section>
+
       <dl className="grid grid-cols-3 gap-2 text-center">
         <div className="rounded-2xl border border-line bg-surface p-3"><dt className="text-xs text-muted">Trabalhei</dt><dd className="text-lg font-semibold">{summary.workedDays} {summary.workedDays === 1 ? "dia" : "dias"}</dd></div>
         <div className="rounded-2xl border border-line bg-surface p-3"><dt className="text-xs text-muted">Folgas</dt><dd className="text-lg font-semibold text-income">{summary.daysOff}</dd></div>
@@ -66,38 +78,33 @@ export function DaysPanel({ month, setMonth, today, work, onEdit }: { month: str
         </div>
         <div className="grid grid-cols-7 gap-0.5 min-[360px]:gap-1 text-center text-xs text-muted">{["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((name) => <span key={name}>{name}</span>)}</div>
         <div key={month} className={cx("ponto-in mt-2 space-y-1.5", saving && "opacity-70")}>
-          {rows.map((row) => {
-            const week = summarizeWeek(row[0].iso, days, today);
-            return (
-              <div key={row[0].iso}>
-                <div className="grid grid-cols-7 gap-0.5 min-[360px]:gap-1">
+          {rows.map((row) => (
+              <div key={row[0].iso} className="grid grid-cols-7 gap-0.5 min-[360px]:gap-1">
                   {row.map((cell) => {
                     const day = days.get(cell.iso);
                     const result = summarizeDay(day ?? blankDay(cell.iso, settings), settings);
                     const value = dayMark(day);
                     const open = unfinished.has(cell.iso);
-                    const text = value === "worked" ? (result.status === "done" ? formatDuration(result.workedMinutes) : result.status === "marked" ? "Trab." : "Aberto") : value ? KINDS[value].short : "";
+                    const paid = receivesDayOff(day);
+                    const text = paid ? "+120" : value === "worked" ? (result.status === "done" ? formatDuration(result.workedMinutes) : result.status === "marked" ? "Trab." : "Aberto") : value ? KINDS[value].short : "";
                     const balance = result.balanceMinutes ?? 0;
                     const tone = open ? "border-dashed border-warning text-warning" : value ? `border-transparent ${KINDS[value === "worked" ? "work" : value].tone}` : "border-transparent bg-surface-2 text-muted";
                     return (
-                      <button key={cell.iso} disabled={saving} onClick={() => touch(cell.iso)} aria-label={`${formatDateBR(cell.iso)}: ${text === "Trab." ? "trabalhei" : text || "sem marcação"}${withPhoto.has(cell.iso) ? ", com foto" : ""}`} className={cx("ponto-press relative flex min-h-[3.6rem] min-w-0 flex-col items-center rounded-xl border py-1", tone, !cell.inMonth && "opacity-50", cell.iso === today && "ring-2 ring-accent")}>
+                      <button key={cell.iso} disabled={saving} onClick={() => touch(cell.iso)} aria-label={`${formatDateBR(cell.iso)}: ${paid ? "trabalhei, receber folga" : text === "Trab." ? "trabalhei" : text || "sem marcação"}${withPhoto.has(cell.iso) ? ", com foto" : ""}`} className={cx("ponto-press relative flex min-h-[3.6rem] min-w-0 flex-col items-center rounded-xl border py-1", tone, !cell.inMonth && "opacity-50", paid && "ring-2 ring-income", cell.iso === today && "ring-2 ring-accent")}>
                         <span className="text-sm font-semibold text-ink">{Number(cell.iso.slice(8))}</span>
-                        <span className="text-[10px] font-semibold leading-3 tracking-tight min-[360px]:text-[11px]">{text}</span>
+                        <span className={cx("text-[10px] font-semibold leading-3 tracking-tight min-[360px]:text-[11px]", paid && "text-income")}>{text}</span>
                         {balance ? <span className={cx("text-[10px] font-semibold leading-3 tracking-tight min-[360px]:text-[11px]", balance > 0 ? "text-income" : "text-expense")}>{formatBalance(balance)}</span> : null}
                         {withPhoto.has(cell.iso) ? <Camera size={10} className="absolute right-1 top-1 text-muted" /> : null}
                       </button>
                     );
                   })}
-                </div>
-                {week.bonusCents ? <p className={cx("ponto-in mt-1 rounded-lg px-2 py-1 text-center text-xs", week.status === "closed" ? "bg-income-soft text-income" : "bg-warning-soft text-warning")}>{week.off ? "1 folga na semana" : week.worked === 7 ? "Semana sem folga" : `${week.worked} dias trabalhados`}: <strong>+ {formatBRL(week.bonusCents)}</strong>{week.status === "closed" ? "" : ", a confirmar"}{week.end.startsWith(month) ? "" : `, em ${formatMonthLabel(week.end.slice(0, 7)).split(" ")[0].toLowerCase()}`}</p> : null}
               </div>
-            );
-          })}
+          ))}
         </div>
         <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-muted">
           {LEGEND.map((item) => <li key={item.label} className="flex items-center gap-1.5"><span className={cx("h-3 w-3 rounded border", item.tone)} />{item.label}</li>)}
         </ul>
-        <p className="mt-2 text-xs text-muted">{tool === "open" ? "Toque em qualquer dia para ver, pôr horários ou corrigir." : `Toque nos dias em que você ${tool === "off" ? "folgou" : "trabalhou"}. Toque de novo para desmarcar.`}</p>
+        <p className="mt-2 text-xs text-muted">{tool === "open" ? "Toque no dia para abrir. Em um dia trabalhado, marque Receber folga para somar R$ 120,00." : `Toque nos dias em que você ${tool === "off" ? "folgou" : "trabalhou"}. Toque de novo para desmarcar.`}</p>
       </section>
 
       <section className="rounded-3xl border border-line bg-surface p-4">
@@ -116,9 +123,9 @@ export function DaysPanel({ month, setMonth, today, work, onEdit }: { month: str
                 <span className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-xl", KINDS[kind].tone)}><Icon size={18} /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{WEEKDAYS[parseISODate(day.workOn).getDay()]}, {Number(day.workOn.slice(8))}</span>
-                  <span className="block text-xs tabular-nums text-muted">{hasPunch(day) ? PUNCH_FIELDS.map((field) => day[field]).filter(Boolean).join(" · ") : value === "worked" ? "Trabalhei, sem horários" : value ? KINDS[kind].label : day.notes}</span>
+                  <span className="block text-xs tabular-nums text-muted">{hasPunch(day) ? PUNCH_FIELDS.map((field) => day[field]).filter(Boolean).join(" · ") : value === "worked" ? "Trabalhei, sem horários" : value ? KINDS[kind].label : day.notes}{receivesDayOff(day) ? " · receber folga" : ""}</span>
                 </span>
-                {result.status === "done" ? (
+                {receivesDayOff(day) ? <span className="text-sm font-semibold tabular-nums text-income">+ {formatBRL(LOST_DAY_OFF_CENTS)}</span> : result.status === "done" ? (
                   <span className="text-right"><span className="block text-sm font-semibold">{formatDuration(result.workedMinutes)}</span><span className={cx("block text-xs", (result.balanceMinutes ?? 0) > 0 ? "text-income" : (result.balanceMinutes ?? 0) < 0 ? "text-expense" : "text-muted")}>{formatBalance(result.balanceMinutes ?? 0)}</span></span>
                 ) : null}
               </button>

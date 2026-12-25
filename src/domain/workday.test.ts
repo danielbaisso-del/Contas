@@ -103,25 +103,26 @@ describe("escala 5x2", () => {
   }));
   const result = (pattern: string, today = "2026-12-31") => summarizeWeek("2026-12-14", week(pattern), today);
 
-  it("soma 120 por folga perdida e nada com duas folgas ou mais", () => {
+  it("não soma folga sozinha: só o dia marcado para receber", () => {
     expect(result("TTTTTFF")).toMatchObject({ status: "closed", bonusCents: 0 });
-    expect(result("TTFTTTT")).toMatchObject({ status: "closed", off: 1, bonusCents: 12000 });
-    expect(result("TTTTTTT")).toMatchObject({ status: "closed", off: 0, bonusCents: 24000 });
-    expect(result("TTTFFFF").bonusCents).toBe(0);
-    expect(result("TTTTTFA").bonusCents).toBe(0);
+    expect(result("TTFTTTT")).toMatchObject({ status: "closed", off: 1, bonusCents: 0 });
+    expect(result("TTTTTTT")).toMatchObject({ status: "closed", off: 0, bonusCents: 0 });
+    const paid = week("TTFTTTT");
+    paid.set("2026-12-16", day({ worked: true, paidOff: true }, "2026-12-16"));
+    paid.set("2026-12-18", day({ worked: true, paidOff: true }, "2026-12-18"));
+    expect(summarizeWeek("2026-12-14", paid, "2026-12-31").bonusCents).toBe(24000);
   });
 
   it("não dá valor certo para semana com dia sem marcar ou em andamento", () => {
     expect(result("..F....")).toMatchObject({ status: "pending", bonusCents: 0, unmarked: ["2026-12-14", "2026-12-15", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"] });
-    expect(result("TTTTTT.", "2026-12-19")).toMatchObject({ status: "running", unmarked: [], bonusCents: 12000 });
+    expect(result("TTTTTT.", "2026-12-19")).toMatchObject({ status: "running", unmarked: [], bonusCents: 0 });
     expect(result("TTTTTTT", "2026-12-20").status).toBe("closed");
-    expect(result("TTTTTTT", "2026-12-18").bonusCents).toBe(0);
   });
 
   it("conta como trabalho a folga em que a pessoa bateu o ponto", () => {
     const days = week("TTTTTFF");
     days.set("2026-12-19", day({ ...full, kind: "off" }, "2026-12-19"));
-    expect(summarizeWeek("2026-12-14", days, "2026-12-31")).toMatchObject({ worked: 6, off: 1, bonusCents: 12000 });
+    expect(summarizeWeek("2026-12-14", days, "2026-12-31")).toMatchObject({ worked: 6, off: 1, bonusCents: 0 });
   });
 
   it("põe cada semana no mês em que ela termina", () => {
@@ -129,8 +130,16 @@ describe("escala 5x2", () => {
     expect(weeksOfMonth("2027-01")[0]).toBe("2026-12-28");
   });
 
-  it("separa o que está certo, o ajuste e o que falta confirmar", () => {
-    const days = new Map([...week("TTTTTTT"), ...week("TTTTTT.", "2026-12-21")]);
-    expect(summarizePay("2026-12", days, -4000, "2026-12-26")).toMatchObject({ calculatedCents: 24000, adjustmentCents: -4000, totalCents: 20000, toConfirmCents: 12000 });
+  it("soma 120 por dia marcado e aplica a correção do mês", () => {
+    const days = week("TTTTTTT");
+    days.set("2026-12-14", day({ worked: true, paidOff: true }, "2026-12-14"));
+    days.set("2026-12-15", day({ worked: true, paidOff: true }, "2026-12-15"));
+    days.set("2026-12-16", day({ kind: "off", paidOff: true }, "2026-12-16"));
+    expect(summarizePay("2026-12", days, -4000, "2026-12-26")).toMatchObject({
+      paidDays: ["2026-12-14", "2026-12-15"],
+      calculatedCents: 24000,
+      adjustmentCents: -4000,
+      totalCents: 20000,
+    });
   });
 });

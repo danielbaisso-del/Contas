@@ -6,7 +6,7 @@ import { CountUp } from "@/components/motion";
 import { Button, MoneyField } from "@/components/ui";
 import { useToast } from "@/context/ToastContext";
 import { LOST_DAY_OFF_CENTS, formatBalance, summarizeMonth, summarizePay, totalBalance } from "@/domain/workday";
-import { formatMonthLabel, shiftMonth } from "@/lib/dates";
+import { formatDateBR, formatMonthLabel, shiftMonth } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { cx, errorMessage } from "@/lib/utils";
 import { saveWorkAdjustment } from "@/services/workdays";
@@ -57,19 +57,19 @@ export function PayPanel({ month, setMonth, today, work, onEdit }: { month: stri
 
       <section className="rounded-3xl border border-line bg-surface p-5">
         <div className="text-center">
-          <p className="text-sm text-muted">A receber em {name} por folgas perdidas</p>
+          <p className="text-sm text-muted">A receber em {name}</p>
           <p className="mt-1 break-words text-4xl font-semibold"><CountUp cents={pay.totalCents} tone="auto" /></p>
-          {pay.toConfirmCents ? <p className="mt-1 text-sm text-warning">Mais {formatBRL(pay.toConfirmCents)} a confirmar</p> : null}
+          <p className="mt-1 text-sm text-muted">{pay.paidDays.length ? `${pay.paidDays.length} ${pay.paidDays.length === 1 ? "dia" : "dias"} × ${formatBRL(LOST_DAY_OFF_CENTS)}` : "Nenhum dia marcado para receber folga."}</p>
         </div>
         {pay.adjustmentCents ? (
           <dl className="ponto-in mt-4 space-y-1 rounded-2xl bg-surface-2 p-3 text-sm">
-            <div className="flex justify-between gap-3"><dt className="text-muted">Conta das semanas</dt><dd className="tabular-nums">{formatBRL(pay.calculatedCents)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">Conta do mês</dt><dd className="tabular-nums">{formatBRL(pay.calculatedCents)}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-muted">Sua correção</dt><dd className="tabular-nums">{signed(pay.adjustmentCents)}</dd></div>
           </dl>
         ) : null}
         {editing ? (
           <form className="ponto-in mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); save(); }}>
-            <MoneyField label={`Quanto você tem a receber em ${name}?`} value={value} onChange={setValue} hint="As próximas semanas continuam somando em cima desse valor." />
+            <MoneyField label={`Quanto você tem a receber em ${name}?`} value={value} onChange={setValue} hint="Os próximos dias marcados continuam somando em cima desse valor." />
             <div className="grid grid-cols-2 gap-2">
               <Button variant="secondary" disabled={saving} onClick={() => setEditing(false)}>Cancelar</Button>
               <Button type="submit" loading={saving}>Salvar saldo</Button>
@@ -84,19 +84,17 @@ export function PayPanel({ month, setMonth, today, work, onEdit }: { month: stri
       </section>
 
       <section className="rounded-3xl border border-line bg-surface p-4">
-        <h3 className="font-semibold">A regra da semana</h3>
-        <ul className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-          {[2, 1, 0].map((off) => {
-            const cents = (2 - off) * LOST_DAY_OFF_CENTS;
-            return (
-              <li key={off} className="min-w-0 rounded-2xl bg-surface-2 px-1 py-3">
-                <span className="block text-muted">{off === 0 ? "Sem folga" : off === 1 ? "1 folga" : "2 folgas"}</span>
-                <strong className={cx("mt-1 block text-sm tabular-nums", cents > 0 && "text-income")}>{cents ? `+ ${formatBRL(cents)}` : "Não soma"}</strong>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="mt-3 text-xs leading-5 text-muted">Suas folgas podem ser em qualquer dia. Para a conta, cada linha do calendário é uma semana, e ela entra no mês em que termina. Feriado, férias e atestado não são dias trabalhados, então não somam.</p>
+        <h3 className="font-semibold">Como o mês chega nesse valor</h3>
+        <p className="mt-1 text-sm leading-6 text-muted">Cada dia marcado como receber folga soma {formatBRL(LOST_DAY_OFF_CENTS)}. Folga, feriado, férias e atestado não somam.</p>
+        <div className="mt-3 divide-y divide-line">
+          {pay.paidDays.length ? pay.paidDays.map((date) => (
+            <button key={date} type="button" onClick={() => onEdit(date)} className="flex w-full items-center justify-between gap-3 py-2.5 text-left">
+              <span className="text-sm">{formatDateBR(date)} · receber folga</span>
+              <span className="text-sm font-semibold tabular-nums text-income">+ {formatBRL(LOST_DAY_OFF_CENTS)}</span>
+            </button>
+          )) : <p className="py-2 text-sm text-muted">Abra um dia trabalhado e marque Receber folga.</p>}
+        </div>
+        <p className="mt-2 flex justify-between gap-3 text-sm font-semibold"><span>Conta do mês</span><span className="tabular-nums">{formatBRL(pay.calculatedCents)}</span></p>
       </section>
 
       <div key={month} className="space-y-3">

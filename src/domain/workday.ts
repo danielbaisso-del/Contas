@@ -9,6 +9,8 @@ export interface WorkDay extends PunchTimes {
   kind: WorkKind;
   /** A pessoa marcou "Trabalhei". Quem bateu o ponto também trabalhou, mesmo sem marcar. */
   worked: boolean;
+  /** Trabalhou neste dia e vai receber a folga: soma R$ 120,00. */
+  paidOff: boolean;
   expectedMinutes: number;
   notes: string | null;
 }
@@ -26,9 +28,7 @@ export const DEFAULT_WORK_SETTINGS: WorkSettings = {
   toleranceMinutes: 10,
 };
 
-/** Escala 5x2: cinco dias de trabalho e duas folgas por semana. */
-const WORK_DAYS_PER_WEEK = 5;
-/** Quanto a pessoa recebe por folga que não teve na semana. */
+/** Quanto a pessoa recebe por cada dia marcado como receber folga. */
 export const LOST_DAY_OFF_CENTS = 120_00;
 
 export const PUNCH_FIELDS: PunchField[] = ["clockIn", "breakStart", "breakEnd", "clockOut"];
@@ -172,7 +172,7 @@ export function shortBreak(summary: DaySummary): number | null {
 }
 
 export function blankDay(workOn: string, settings: WorkSettings): WorkDay {
-  return { ...EMPTY_TIMES, workOn, kind: "work", worked: false, expectedMinutes: settings.dailyMinutes, notes: null };
+  return { ...EMPTY_TIMES, workOn, kind: "work", worked: false, paidOff: false, expectedMinutes: settings.dailyMinutes, notes: null };
 }
 
 /** Quem entrou ontem à noite e ainda não saiu continua no ponto de ontem. */
@@ -231,7 +231,7 @@ export interface WeekSummary {
   unmarked: string[];
   /** running: a semana não terminou. pending: terminou com dias sem marcar. closed: valor certo. */
   status: "running" | "pending" | "closed";
-  /** Valor pelos dias marcados até agora. Só é certo com a semana fechada. */
+  /** Soma dos dias desta semana marcados para receber folga. */
   bonusCents: number;
 }
 
@@ -258,7 +258,13 @@ export function summarizeWeek(start: string, days: Map<string, WorkDay>, today: 
     else if (mark) other += 1;
   }
   const status = end <= today && marked === 7 ? "closed" : end >= today ? "running" : "pending";
-  return { start, end, dates, worked, off, other, unmarked, status, bonusCents: Math.max(0, worked - WORK_DAYS_PER_WEEK) * LOST_DAY_OFF_CENTS };
+  const paid = dates.filter((date) => receivesDayOff(days.get(date))).length;
+  return { start, end, dates, worked, off, other, unmarked, status, bonusCents: paid * LOST_DAY_OFF_CENTS };
+}
+
+/** O dia soma R$ 120,00 só quando a pessoa trabalhou e marcou receber folga. */
+export function receivesDayOff(day: WorkDay | undefined): boolean {
+  return Boolean(day?.paidOff && dayMark(day) === "worked");
 }
 
 /** Semanas que pagam neste mês: as que terminam nele. Cada semana entra em um mês só. */
@@ -271,20 +277,20 @@ export function weeksOfMonth(month: string): string[] {
 
 export interface MonthPay {
   weeks: WeekSummary[];
-  /** Soma das semanas fechadas. */
+  /** Dias do mês marcados para receber folga, em ordem. */
+  paidDays: string[];
+  /** R$ 120,00 por dia marcado. */
   calculatedCents: number;
   /** Diferença digitada pela pessoa. */
   adjustmentCents: number;
   totalCents: number;
-  /** O que as semanas ainda abertas somariam pelo que foi marcado até agora. */
-  toConfirmCents: number;
 }
 
 export function summarizePay(month: string, days: Map<string, WorkDay>, adjustmentCents: number, today: string): MonthPay {
   const weeks = weeksOfMonth(month).map((start) => summarizeWeek(start, days, today));
-  const sum = (items: WeekSummary[]) => items.reduce((total, week) => total + week.bonusCents, 0);
-  const calculatedCents = sum(weeks.filter((week) => week.status === "closed"));
-  return { weeks, calculatedCents, adjustmentCents, totalCents: calculatedCents + adjustmentCents, toConfirmCents: sum(weeks.filter((week) => week.status !== "closed")) };
+  const paidDays = [...days.values()].filter((day) => day.workOn.startsWith(month) && receivesDayOff(day)).map((day) => day.workOn).sort();
+  const calculatedCents = paidDays.length * LOST_DAY_OFF_CENTS;
+  return { weeks, paidDays, calculatedCents, adjustmentCents, totalCents: calculatedCents + adjustmentCents };
 }
 
 export function totalBalance(days: Map<string, WorkDay>, settings: WorkSettings): number {
@@ -305,7 +311,7 @@ export function lastCompleteDay(days: Map<string, WorkDay>, before: string): Wor
 export function monthCsv(month: string, days: Map<string, WorkDay>, settings: WorkSettings, kindLabels: Record<WorkKind, string>): string {
   const cell = (value: string) => `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
   const { start, end } = monthRange(month);
-  const lines = [["Data", "Tipo", "Entrada", "Saída para descanso", "Volta do descanso", "Saída", "Trabalhado (min)", "Combinado (min)", "Saldo (min)", "Observação"].map(cell).join(";")];
+  const lines = [["Data", "Tipo", "Receber folga", "Entrada", "Saída para descanso", "Volta do descanso", "Saída", "Trabalhado (min)", "Combinado (min)", "Saldo (min)", "Observação"].map(cell).join(";")];
   for (let date = start; date <= end; date = addDays(date, 1)) {
     const day = days.get(date);
     if (!day) continue;
@@ -315,6 +321,7 @@ export function monthCsv(month: string, days: Map<string, WorkDay>, settings: Wo
     lines.push([
       cell(date.split("-").reverse().join("/")),
       cell(mark ? kindLabels[mark === "worked" && day.kind === "off" ? "work" : day.kind] : ""),
+      cell(receivesDayOff(day) ? "Sim" : ""),
       ...PUNCH_FIELDS.map((field) => cell(day[field] ?? "")),
       done ? String(summary.workedMinutes) : "",
       String(summary.expectedMinutes),

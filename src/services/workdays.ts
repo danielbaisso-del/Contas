@@ -26,7 +26,7 @@ export interface WorkData {
   settings: WorkSettings | null;
 }
 
-export type WorkDayPatch = Partial<Record<PunchField, string | null>> & { kind?: WorkKind; worked?: boolean; notes?: string | null };
+export type WorkDayPatch = Partial<Record<PunchField, string | null>> & { kind?: WorkKind; worked?: boolean; paidOff?: boolean; notes?: string | null };
 
 const COLUMNS: Record<PunchField, string> = {
   clockIn: "clock_in",
@@ -36,6 +36,9 @@ const COLUMNS: Record<PunchField, string> = {
 };
 
 function workError(error: { message: string }): Error {
+  if (/paid_off|work_days\.paid_off/i.test(error.message)) {
+    return new Error("Falta atualizar o banco para receber folga. Abra o SQL Editor do Supabase e execute o arquivo supabase/migrations/005_ponto_receber_folga.sql.");
+  }
   if (/work_month_adjustments|'worked' column|work_days\.worked/i.test(error.message)) {
     return new Error("Falta atualizar o banco para a escala 5x2. Abra o SQL Editor do Supabase e execute o arquivo supabase/migrations/004_ponto_5x2.sql.");
   }
@@ -55,6 +58,7 @@ function mapDay(row: Row): WorkDay {
     breakEnd: time(row.break_end),
     clockOut: time(row.clock_out),
     worked: row.worked === true,
+    paidOff: row.paid_off === true,
     expectedMinutes: Number(row.expected_minutes),
     notes: row.notes == null ? null : String(row.notes),
   };
@@ -108,6 +112,7 @@ export async function saveWorkDay(workOn: string, patch: WorkDayPatch): Promise<
   }
   if (patch.kind) row.kind = patch.kind;
   if (patch.worked !== undefined) row.worked = patch.worked;
+  if (patch.paidOff !== undefined) row.paid_off = patch.paidOff;
   if (patch.notes !== undefined) row.notes = patch.notes?.trim() || null;
   const { data, error } = await supabase.from("work_days").upsert(row, { onConflict: "user_id,work_on" }).select("*").single();
   if (error) throw workError(error);
@@ -119,7 +124,7 @@ export async function markWorkDays(dates: string[], mark: { kind: WorkKind; work
   const userId = await requireUserId();
   const { data, error } = await supabase
     .from("work_days")
-    .upsert(dates.map((date) => ({ user_id: userId, work_on: date, ...mark })), { onConflict: "user_id,work_on" })
+    .upsert(dates.map((date) => ({ user_id: userId, work_on: date, ...mark, ...(mark.worked ? {} : { paid_off: false }) })), { onConflict: "user_id,work_on" })
     .select("*");
   if (error) throw workError(error);
   return (data as Row[]).map(mapDay);
