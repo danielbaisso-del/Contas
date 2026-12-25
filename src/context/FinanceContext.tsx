@@ -3,7 +3,7 @@ import { todayISO } from "@/lib/dates";
 import { errorMessage } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
-import { invoiceTotal } from "@/finance/engine";
+import { invoiceTotal, settleDue } from "@/finance/engine";
 import { formatBRL } from "@/lib/money";
 import { notifyDueToday } from "@/lib/dueNotice";
 import { loadWorkspace } from "@/services/data";
@@ -87,7 +87,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [session?.user.id]);
 
-  const value = useMemo(() => ({ loading: loading && !ready, error, data, trash, profile, refresh, today }), [loading, ready, error, data, trash, profile, refresh, today]);
+  const settled = useMemo(() => ({ ...data, transactions: settleDue(data.transactions, today) }), [data, today]);
+  const value = useMemo(() => ({ loading: loading && !ready, error, data: settled, trash, profile, refresh, today }), [loading, ready, error, settled, trash, profile, refresh, today]);
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
 }
 

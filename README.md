@@ -78,6 +78,7 @@ O saldo inicial é o ponto de partida **antes** dos lançamentos. Se for importa
 ## 5. Como o dinheiro é contado
 
 - **Saldo disponível:** saldo inicial mais receitas recebidas, menos despesas pagas, transferências e pagamentos de fatura.
+- **Lançamento com data futura:** fica previsto e entra no saldo sozinho quando a data chega, como pago ou recebido. Vale também para cada parcela. Se não aconteceu, mude a data ou apague.
 - **Compra no cartão:** entra no gasto e na fatura, mas não sai da conta na hora.
 - **Pagamento da fatura:** sai da conta e quita o cartão. Não é somado de novo como despesa.
 - **Transferência:** muda o dinheiro de lugar. Não é receita nem despesa.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { balanceParts, buildDashboard, monthlyHistory, projectCash, totalBalance } from "@/finance/engine";
-import { planCardInstallments } from "@/finance/installments";
+import { balanceParts, buildDashboard, monthlyHistory, projectCash, settleDue, totalBalance } from "@/finance/engine";
+import { planBankInstallments, planCardInstallments } from "@/finance/installments";
 import { recurrenceDates } from "@/finance/recurrence";
 import { parseMoneyToCents, splitAmount } from "@/lib/money";
 import type { Account, CardInvoice, FinanceData, Transaction } from "@/types/models";
@@ -237,6 +237,46 @@ describe("saldos", () => {
     expect(point?.incomeCents).toBe(150_000);
     expect(point?.expenseCents).toBe(12_000);
     expect(projectCash(data, "2026-11-30", today)).toBe(100_000 + 50_000 - 12_000);
+  });
+});
+
+describe("lançamento com data futura", () => {
+  const launch = (partial: Partial<Transaction>) =>
+    transaction({ accountId: "acc-1", status: "planned", occurredOn: "2026-11-20", dueOn: "2026-11-20", ...partial });
+  const balanceOn = (transactions: Transaction[], day: string) =>
+    totalBalance([account()], settleDue(transactions, day), day);
+
+  it("entra no saldo quando a data chega, e não antes", () => {
+    const transactions = [
+      launch({ id: "conta", type: "expense", amountCents: 12_000 }),
+      launch({ id: "salario", type: "income", amountCents: 50_000 }),
+    ];
+    expect(balanceOn(transactions, "2026-11-19")).toBe(100_000);
+    expect(balanceOn(transactions, "2026-11-20")).toBe(138_000);
+    expect(balanceOn(transactions, "2026-12-31")).toBe(138_000);
+  });
+
+  it("desconta cada parcela na sua data", () => {
+    const parts = planBankInstallments({ totalCents: 30_000, count: 3, firstDate: "2026-11-09" }).map((part) =>
+      launch({ id: `p${part.number}`, amountCents: part.amountCents, occurredOn: part.occurredOn, dueOn: part.dueOn, status: part.number === 1 ? "paid" : "planned" }));
+    expect(balanceOn(parts, "2026-11-09")).toBe(90_000);
+    expect(balanceOn(parts, "2026-12-09")).toBe(80_000);
+    expect(balanceOn(parts, "2027-01-09")).toBe(70_000);
+  });
+
+  it("não conta o vencido duas vezes na previsão nem o deixa como conta a pagar", () => {
+    const data = emptyData({ transactions: settleDue([launch({ amountCents: 12_000 })], "2026-11-21") });
+    expect(projectCash(data, "2026-11-30", "2026-11-21")).toBe(88_000);
+    expect(buildDashboard(data, "2026-11", "2026-11-21").pendingCents).toBe(0);
+  });
+
+  it("mantém em aberto o que é pendente, de cartão ou ainda vai vencer", () => {
+    const transactions = [
+      launch({ id: "pendente", status: "pending" }),
+      launch({ id: "cartao", accountId: null, creditCardId: "card-1" }),
+      launch({ id: "vence-depois", dueOn: "2026-12-05" }),
+    ];
+    expect(settleDue(transactions, "2026-11-25")).toEqual(transactions);
   });
 });
 
