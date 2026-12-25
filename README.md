@@ -8,14 +8,14 @@ Gerenciador financeiro pessoal. Ele responde, com os seus próprios lançamentos
 - quanto ainda vai receber;
 - quanto deve sobrar em 30, 60 e 90 dias.
 
-Os cálculos ficam no TypeScript, sem depender de inteligência artificial.
+Os cálculos ficam no TypeScript. A inteligência artificial só interpreta o que você diz, e nada é gravado sem a sua confirmação.
 
 ## O que você precisa
 
 - Node.js 22.12 ou superior
 - Uma conta gratuita no [Supabase](https://supabase.com)
 - Uma conta gratuita na [Vercel](https://vercel.com) para publicar
-- Opcional: uma chave gratuita do [Google AI Studio](https://aistudio.google.com/apikey). As telas atuais funcionam sem ela (veja a seção 6)
+- Uma chave gratuita do [Google AI Studio](https://aistudio.google.com/apikey) para o assistente entender frases livres e áudio. O resto do sistema funciona sem ela (veja a seção 6)
 
 ## 1. Instalar
 
@@ -32,15 +32,17 @@ No Windows, o `copy` cria o `.env`. No Linux e no macOS, use `cp .env.example .e
 2. Abra **SQL Editor**.
 3. Cole todo o conteúdo de `supabase/migrations/001_initial.sql` e execute.
 4. Abra outra consulta, cole todo o conteúdo de `supabase/migrations/002_households.sql` e execute.
+5. Faça o mesmo com `supabase/migrations/003_ponto.sql`.
 
-Rode os dois arquivos, nesta ordem, antes de criar a primeira conta:
+Rode os três arquivos, nesta ordem, antes de criar a primeira conta:
 
 | Arquivo | O que faz |
 | --- | --- |
 | `001_initial.sql` | Cria as tabelas, impede que uma pessoa veja dados de outra (Row Level Security) e cadastra as categorias iniciais quando alguém cria conta. |
 | `002_households.sql` | Cria os grupos e convites da aba **Juntos**. Sem ele, a aba mostra “Falta criar as tabelas do grupo no Supabase”. |
+| `003_ponto.sql` | Cria as tabelas da aba **Ponto** e a pasta privada das fotos no Storage (veja a seção 10). |
 
-Se o seu banco já existe e só rodou o primeiro arquivo, rode apenas o `002_households.sql`. Ele não altera os lançamentos.
+Se o seu banco já existe, rode só os arquivos que faltam, na mesma ordem. O `002` e o `003` não alteram os lançamentos.
 
 Nos endereços abaixo, troque `https://contas-ivory.vercel.app` pelo seu, se publicar em outro lugar. Se ainda não publicou, volte a este passo depois da seção 7.
 
@@ -75,9 +77,9 @@ GEMINI_MODEL=gemini-2.5-flash
 | `VITE_APP_URL` | Recomendada | Endereço para onde vão os links dos e-mails de confirmação e de nova senha quando você usa o app em `localhost`. Vazia, eles vão para `https://contas-ivory.vercel.app`. No app publicado, vale o próprio endereço dele. |
 | `SUPABASE_URL` | Recomendada | Endereço do projeto, usado pelo servidor. Vazia, o servidor usa `VITE_SUPABASE_URL`. |
 | `SUPABASE_ANON_KEY` | Recomendada | Chave `anon`, usada pelo servidor. Vazia, o servidor usa `VITE_SUPABASE_ANON_KEY`. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Sim, para a aba **Juntos** e o painel **Cadastros** | Chave secreta, só do servidor. Ela ignora as políticas do banco. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Sim, para a aba **Juntos**, o painel **Cadastros** e a IA do assistente | Chave secreta, só do servidor. Ela ignora as políticas do banco. |
 | `ADMIN_USER_ID` | Sim, para o painel **Cadastros** | ID (User UID) de quem pode abrir o painel. Separe vários com vírgula. |
-| `GEMINI_API_KEY` | Não | Chave do Gemini, só do servidor (veja a seção 6). |
+| `GEMINI_API_KEY` | Sim, para a IA do assistente | Chave do Gemini, só do servidor (veja a seção 6). Se não tiver, deixe vazia. |
 | `GEMINI_MODEL` | Não | Modelo tentado primeiro. |
 
 No Supabase, as chaves `anon` e `service_role` ficam em **Settings → API Keys**.
@@ -117,13 +119,13 @@ Reinicie o `npm run dev` sempre que mudar o `.env`.
 
 ## 6. Assistente
 
-O botão flutuante abre o assistente. Ele entende frases como “ontem gastei R$ 85 no supermercado”. Se faltar o nome, o valor ou a data, ele pergunta. Com os três, ele mostra uma prévia, que você pode corrigir. O lançamento só é gravado quando você toca em **Salvar** ou responde “sim”.
+O botão flutuante abre o assistente. Escreva ou fale do seu jeito, por exemplo: “gastei 80 no mercado e 30 de Uber ontem”. Ele mostra uma prévia, que você pode corrigir. Nada é gravado até você tocar em **Salvar** ou responder “sim”.
 
 Na aba **Juntos**, ele também responde o que o grupo lançou e quem gastou.
 
-Essas respostas usam regras do próprio código e não precisam da `GEMINI_API_KEY`. Hoje o Gemini só é chamado por `/api/categorize`, que sugere categorias para lançamentos, e nenhuma tela do menu usa essa rota. Essa rota aceita 30 pedidos por hora por pessoa e precisa da `SUPABASE_SERVICE_ROLE_KEY`.
+A IA precisa da `GEMINI_API_KEY` e da `SUPABASE_SERVICE_ROLE_KEY`, que controla o limite de 30 pedidos por hora por pessoa. Sem elas, ou quando a IA não responde, o assistente usa um modo simples por texto: um lançamento por vez, com nome, valor e data.
 
-Se o modelo padrão não existir na sua chave, troque `GEMINI_MODEL`. O servidor também tenta `gemini-2.5-flash`, `gemini-2.0-flash` e `gemini-flash-latest`.
+Se o modelo padrão não existir na sua chave, troque `GEMINI_MODEL`. O servidor também tenta `gemini-3.8-flash`, `gemini-2.5-flash` e `gemini-3.5-flash-lite`.
 
 ## 7. Publicar na Vercel
 
@@ -153,7 +155,7 @@ Alguns Windows impedem o arquivo nativo do Rollup. O `postinstall` detecta isso 
 
 Registra entrada, descanso, volta e saída do serviço, folgas e fotos do papel de ponto.
 
-Antes de usar, abra o **SQL Editor** do Supabase, cole todo o conteúdo de `supabase/migrations/003_ponto.sql` e execute. Ele cria as tabelas e a pasta privada das fotos, e não altera os lançamentos.
+Ela precisa do `supabase/migrations/003_ponto.sql` (seção 2). Ele cria as tabelas e a pasta privada das fotos, e não altera os lançamentos.
 
 - Os horários e as fotos são privados: cada pessoa só vê os próprios, mesmo quem participa da aba **Juntos**.
 - As fotos são reduzidas no celular antes do envio e ficam no **Storage** do Supabase. O banco guarda a que dia cada uma pertence.
