@@ -1,37 +1,49 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { order } from "@/components/motion";
+import { BalanceScene, DayScene } from "@/components/scenes";
 import { Button, Field, Input } from "@/components/ui";
 import { useTheme } from "@/context/ThemeContext";
 import { authRedirect } from "@/lib/appUrl";
 import { supabase } from "@/services/supabase";
-import { Moon, Sun } from "lucide-react";
+import { InstallApp } from "@/components/InstallApp";
+import { Download, Moon, Sun } from "lucide-react";
+
+const PITCH = [
+  { title: "Marque o que entra e o que sai", text: "No dia em que aconteceu, com nome e valor.", scene: <DayScene /> },
+  { title: "Veja quanto sobra", text: "O Contas soma o mês e explica o resultado.", scene: <BalanceScene /> },
+];
 
 function AuthShell({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   const { theme, toggle } = useTheme();
   return (
-    <div className="grid min-h-screen bg-canvas lg:grid-cols-[1.1fr_0.9fr]">
+    <div className="grid min-h-[100dvh] bg-canvas lg:grid-cols-[1.1fr_0.9fr]">
       <section className="hidden flex-col justify-between bg-sidebar p-12 text-sidebar-ink lg:flex">
         <div>
           <p className="text-2xl font-semibold">Contas</p>
-          <p className="mt-2 text-sidebar-muted">Um gerenciador para responder, com os seus números:</p>
+          <p className="mt-2 text-sidebar-muted">Clareza do seu dinheiro, um dia de cada vez.</p>
         </div>
-        <ul className="space-y-4 text-sm leading-6">
-          <li>Quanto dinheiro já está nas contas.</li>
-          <li>Quanto ainda vai entrar e quanto ainda precisa sair.</li>
-          <li>Quanto a fatura do cartão representa, sem contar duas vezes.</li>
-          <li>Como fica o saldo em 30, 60 e 90 dias.</li>
-        </ul>
+        <ol className="max-w-md space-y-6">
+          {PITCH.map((item, index) => (
+            <li key={item.title} className="row-in" style={order(index * 3)}>
+              <div className="overflow-hidden rounded-2xl bg-canvas text-ink">{item.scene}</div>
+              <p className="mt-2 font-medium">{item.title}</p>
+              <p className="text-sm text-sidebar-muted">{item.text}</p>
+            </li>
+          ))}
+        </ol>
         <p className="text-xs text-sidebar-muted">Nada é inventado. Cada valor nasce de um lançamento seu.</p>
       </section>
       <section className="flex items-center justify-center px-5 py-8" style={{ paddingTop: "max(2rem, env(safe-area-inset-top))", paddingBottom: "max(2rem, env(safe-area-inset-bottom))" }}>
-        <div className="w-full max-w-md">
+        <div className="rise w-full max-w-md">
           <p className="mb-6 text-lg font-semibold lg:hidden">Contas</p>
           <div className="mb-6 flex items-center justify-between">
             <h1 className="text-2xl font-semibold">{title}</h1>
-            <button className="rounded-xl border border-line p-2" onClick={toggle} aria-label="Alternar tema">{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</button>
+            <button className="press grid h-10 w-10 place-items-center rounded-xl border border-line" onClick={toggle} aria-label="Alternar tema">{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</button>
           </div>
           <p className="mb-6 text-sm leading-6 text-muted">{text}</p>
           {children}
+          <InstallApp>{(open) => <Button variant="secondary" className="mt-6 w-full" onClick={open}><Download size={16} /> Baixar o app</Button>}</InstallApp>
         </div>
       </section>
     </div>
@@ -74,10 +86,10 @@ export function LoginPage() {
       <form className="space-y-4" onSubmit={submit}>
         <Field label="Usuário ou e-mail"><Input required value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" /></Field>
         <Field label="Senha"><Input type="password" required value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" /></Field>
-        {error ? <p className="text-sm text-expense">{error}</p> : null}
+        {error ? <p role="alert" className="shake text-sm text-expense">{error}</p> : null}
         <Button type="submit" loading={loading} className="w-full">Entrar</Button>
       </form>
-      <p className="mt-4 text-sm text-muted"><Link className="text-accent" to="/recuperar-senha">Esqueci a senha</Link> · <Link className="text-accent" to="/cadastrar">Criar conta</Link></p>
+      <p className="mt-4 text-sm text-muted"><Link className="inline-block py-3 text-accent" to="/recuperar-senha">Esqueci a senha</Link> · <Link className="inline-block py-3 text-accent" to="/cadastrar">Criar conta</Link></p>
     </AuthShell>
   );
 }
@@ -109,11 +121,11 @@ export function RegisterPage() {
         <Field label="Nome"><Input required value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <Field label="E-mail"><Input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
         <Field label="Senha" hint="Mínimo de 6 caracteres."><Input type="password" minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
-        {error ? <p className="text-sm text-expense">{error}</p> : null}
+        {error ? <p role="alert" className="shake text-sm text-expense">{error}</p> : null}
         {message ? <p className="text-sm text-income">{message}</p> : null}
         <Button type="submit" loading={loading} className="w-full">Criar conta</Button>
       </form>
-      <p className="mt-4 text-sm"><Link className="text-accent" to="/entrar">Já tenho conta</Link></p>
+      <p className="mt-4 text-sm"><Link className="inline-block py-3 text-accent" to="/entrar">Já tenho conta</Link></p>
     </AuthShell>
   );
 }
@@ -133,11 +145,11 @@ export function ForgotPasswordPage() {
     <AuthShell title="Recuperar senha" text="O link chega no e-mail e abre a página de nova senha no aplicativo publicado.">
       <form className="space-y-4" onSubmit={submit}>
         <Field label="E-mail"><Input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
-        {error ? <p className="text-sm text-expense">{error}</p> : null}
+        {error ? <p role="alert" className="shake text-sm text-expense">{error}</p> : null}
         {message ? <p className="text-sm leading-6 text-income">{message}</p> : null}
         <Button type="submit">Enviar link</Button>
       </form>
-      <p className="mt-4 text-sm"><Link className="text-accent" to="/entrar">Voltar</Link></p>
+      <p className="mt-4 text-sm"><Link className="inline-block py-3 text-accent" to="/entrar">Voltar</Link></p>
     </AuthShell>
   );
 }
@@ -156,7 +168,7 @@ export function ResetPasswordPage() {
     <AuthShell title="Nova senha" text="Escolha uma senha nova. Ela passa a valer na próxima entrada.">
       <form className="space-y-4" onSubmit={submit}>
         <Field label="Nova senha"><Input type="password" minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
-        {error ? <p className="text-sm text-expense">{error}</p> : null}
+        {error ? <p role="alert" className="shake text-sm text-expense">{error}</p> : null}
         <Button type="submit">Salvar senha</Button>
       </form>
     </AuthShell>

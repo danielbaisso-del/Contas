@@ -39,7 +39,7 @@ export function AdminPage() {
             {users.map((user) => (
               <button key={user.id} className={`w-full rounded-3xl border border-line bg-surface p-4 text-left ${selected?.id === user.id ? "ring-2 ring-accent" : ""}`} type="button" onClick={() => setSelectedId(user.id)}>
                 <p className="font-medium">{user.name || "Sem nome"}</p>
-                <p className="text-xs text-muted">{user.email}</p>
+                <p className="text-xs text-muted [overflow-wrap:anywhere]">{user.email}</p>
                 <p className="mt-2 text-sm">Saldo <MoneyText cents={user.balanceCents} tone="auto" /></p>
                 <p className="text-xs text-muted">Recebeu {formatBRL(user.incomeCents)} · gastou {formatBRL(user.spendingCents)}</p>
               </button>
@@ -64,7 +64,7 @@ export function AdminPage() {
                     <tr key={user.id} className={`cursor-pointer border-t border-line ${selected?.id === user.id ? "bg-surface-2" : ""}`} onClick={() => setSelectedId(user.id)}>
                       <td className="px-5 py-3">
                         <p className="font-medium">{user.name || "Sem nome"}</p>
-                        <p className="text-xs text-muted">{user.email}</p>
+                        <p className="text-xs text-muted [overflow-wrap:anywhere]">{user.email}</p>
                       </td>
                       <td className="px-5 py-3"><MoneyText cents={user.balanceCents} tone="auto" /></td>
                       <td className="px-5 py-3"><MoneyText cents={user.incomeCents} tone="income" /></td>
@@ -89,12 +89,12 @@ function UserDetail({ user }: { user: Signup }) {
     <section className="space-y-4">
       <div>
         <h2 className="text-xl font-semibold">{user.name || user.email}</h2>
-        <p className="mt-1 text-sm text-muted">{user.email} · cadastro em {when(user.createdAt)} · último acesso {when(user.lastSignInAt)}</p>
+        <p className="mt-1 break-words text-sm text-muted [overflow-wrap:anywhere]">{user.email} · cadastro em {when(user.createdAt)} · último acesso {when(user.lastSignInAt)}</p>
       </div>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <article className="rounded-3xl border border-line bg-surface p-5">
           <p className="text-sm text-muted">Saldo disponível</p>
-          <p className="mt-2 text-2xl font-semibold"><MoneyText cents={user.balanceCents} tone="auto" /></p>
+          <p className="mt-2 text-2xl font-semibold md:text-xl xl:text-2xl"><MoneyText cents={user.balanceCents} tone="auto" /></p>
           <p className="mt-2 text-xs leading-5 text-muted">Dinheiro que já está nas contas. Faturas em aberto: <MoneyText cents={user.openInvoicesCents} />.</p>
         </article>
         <article className="rounded-3xl border border-line bg-surface p-5">
@@ -105,11 +105,11 @@ function UserDetail({ user }: { user: Signup }) {
         </article>
         <article className="rounded-3xl border border-line bg-surface p-5">
           <p className="text-sm text-muted">Previsão no fim do mês</p>
-          <p className="mt-2 text-2xl font-semibold"><MoneyText cents={user.projectedEndCents} tone="auto" /></p>
+          <p className="mt-2 text-2xl font-semibold md:text-xl xl:text-2xl"><MoneyText cents={user.projectedEndCents} tone="auto" /></p>
           <p className="mt-2 text-xs leading-5 text-muted">Inclui o que ainda vai entrar e o que ainda falta pagar: <MoneyText cents={user.pendingCents} />.</p>
         </article>
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <article className="rounded-3xl border border-line bg-surface p-5">
           <h3 className="font-semibold">Contas</h3>
           <div className="mt-3 space-y-3">

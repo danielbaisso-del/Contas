@@ -33,6 +33,46 @@ export const transferDraftSchema = z.object({
   to_account_id: z.string().uuid(),
 });
 
+export const launchDraftSchema = z.object({
+  request_id: z.string().uuid(),
+  description: z.string().trim().min(2).max(80),
+  amount_cents: z.number().int().positive().max(100_000_000_00),
+  type: z.enum(["income", "expense"]),
+  occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  installments: z.number().int().min(1).max(48),
+  monthly: z.boolean().default(false),
+});
+
+const clockSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().default(null);
+
+export const workDraftSchema = z.object({
+  work_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  kind: z.enum(["off", "holiday", "vacation", "sick"]).nullable().default(null),
+  clock_in: clockSchema,
+  break_start: clockSchema,
+  break_end: clockSchema,
+  clock_out: clockSchema,
+}).refine((day) => day.kind || day.clock_in || day.break_start || day.break_end || day.clock_out);
+
+export const changeDraftSchema = z.object({
+  target_id: z.string().uuid(),
+  action: z.enum(["update", "delete", "settle"]),
+  title: z.string().max(200),
+  detail: z.string().max(300),
+  patch: z.object({
+    description: z.string().trim().min(2).max(80).optional(),
+    amount_cents: z.number().int().positive().max(100_000_000_00).optional(),
+    occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  }),
+});
+
+export const previewSchema = z.object({
+  launches: z.array(launchDraftSchema).max(20),
+  work: z.array(workDraftSchema).max(31),
+  change: changeDraftSchema.nullable(),
+  household: z.boolean(),
+}).refine((preview) => preview.launches.length || preview.work.length || preview.change);
+
 export const intentSchema = z.object({
   action: z.enum(["chat", "clarify", "create_transaction", "create_transfer", "query"]),
   message: z.string().optional().nullable(),
@@ -84,6 +124,10 @@ export const intentSchema = z.object({
 export type TransactionDraft = z.infer<typeof transactionDraftSchema>;
 export type TransferDraft = z.infer<typeof transferDraftSchema>;
 export type AccountDraft = z.infer<typeof accountDraftSchema>;
+export type LaunchDraft = z.infer<typeof launchDraftSchema>;
+export type WorkDraft = z.infer<typeof workDraftSchema>;
+export type ChangeDraft = z.infer<typeof changeDraftSchema>;
+export type AssistantPreview = z.infer<typeof previewSchema>;
 export type Intent = z.infer<typeof intentSchema>;
 
 export type Confirmation =
@@ -121,5 +165,9 @@ export interface AssistantResponse {
   chart?: AssistantChart | null;
   place?: AssistantPlace | null;
   interview?: InterviewState | null;
-  saved?: boolean;
+  preview?: AssistantPreview | null;
+  /** A prévia nova corrige a que estava esperando. */
+  replaces?: boolean;
+  /** O que a IA ouviu, quando a pessoa mandou áudio. */
+  heard?: string | null;
 }

@@ -95,7 +95,7 @@ function missing(state: InterviewState): "kind" | "name" | "amount" | "date" | "
   return null;
 }
 
-function questionFor(state: InterviewState): string {
+export function questionFor(state: InterviewState): string {
   const slot = missing(state);
   const what = state.kind === "income" ? "recebimento" : "gasto";
   if (slot === "kind") return "Isso é um gasto ou um valor recebido?";

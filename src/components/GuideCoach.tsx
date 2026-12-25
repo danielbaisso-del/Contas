@@ -1,14 +1,17 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { Mic, Sparkles, Square, X } from "lucide-react";
-import { ConfirmationCard } from "@/pages/AssistantPage";
 import { AnswerChart } from "@/components/Charts";
+import { LaunchPreview } from "@/components/LaunchPreview";
+import { useVoice, type VoiceClip } from "@/components/useVoice";
 import { PlaceLink } from "@/components/PlaceLink";
 import { useFinance } from "@/context/FinanceContext";
 import { useToast } from "@/context/ToastContext";
-import type { AssistantChart, AssistantPlace, AssistantResponse, Confirmation, InterviewState } from "@/domain/assistant";
+import type { AssistantChart, AssistantPlace, AssistantPreview, InterviewState } from "@/domain/assistant";
+import { previewAnswer, previewReady } from "@/domain/launchDraft";
 import { simpleChips } from "@/domain/simpleEntry";
 import { isSkip } from "@/domain/guide";
+import { todayISO } from "@/lib/dates";
 import { errorMessage } from "@/lib/utils";
 import { askAssistant } from "@/services/ai";
 import { loadAssistantMessages, saveAssistantMessage } from "@/services/data";
@@ -18,7 +21,7 @@ interface ChatItem {
   id: string;
   role: "user" | "assistant";
   content: string;
-  confirmation: Confirmation | null;
+  preview: AssistantPreview | null;
   chart: AssistantChart | null;
   place: AssistantPlace | null;
 }
@@ -31,32 +34,27 @@ export function useGuide() {
   return value;
 }
 
-const WELCOME = "Diga o nome, o valor e a data. Exemplo: gastei 80 de mercado hoje. Se for parcelado, diga em quantas vezes.";
-const GROUP_WELCOME = "Aqui eu vejo os gastos e recebimentos de quem aceitou. Posso lançar o seu, com nome, valor e data. Também digo o que vocês lançaram.";
+const WELCOME = "Oi! Me conte do seu jeito, falando ou escrevendo. Pode dizer várias coisas de uma vez.\n\n• gastei 80 no mercado e 30 de Uber ontem\n• recebi 3 mil de salário dia 5\n• quanto gastei este mês?\n\nEu mostro o que entendi e só salvo quando você confirmar.";
+const GROUP_WELCOME = "Aqui eu vejo os gastos e recebimentos de quem aceitou o convite. Conte o que você gastou ou recebeu, do seu jeito, ou pergunte o que vocês lançaram.\n\nEu só salvo quando você confirmar.";
 
-const GROUP_ACTIONS: Array<{ label: string; text: string; kind: "entry" | "ask" }> = [
-  { label: "Gasto", text: "lançar um gasto", kind: "entry" },
-  { label: "Recebido", text: "lançar um recebimento", kind: "entry" },
-  { label: "Parcelado", text: "lançar um gasto parcelado", kind: "entry" },
-  { label: "O que lançamos", text: "o que lançamos neste mês", kind: "ask" },
-  { label: "Quem gastou", text: "quem gastou neste mês", kind: "ask" },
-];
-
-const ACTIONS: Array<{ label: string; text: string; kind: "entry" }> = [
-  { label: "Gasto", text: "lançar um gasto", kind: "entry" },
-  { label: "Recebido", text: "lançar um recebimento", kind: "entry" },
-  { label: "Parcelado", text: "lançar um gasto parcelado", kind: "entry" },
-];
-
-function speechRecognizer() {
-  const ctor = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-  if (!ctor) return null;
-  const recognition = new ctor();
-  recognition.lang = "pt-BR";
-  recognition.interimResults = true;
-  recognition.continuous = false;
-  return recognition;
+interface QuickAction {
+  label: string;
+  text: string;
 }
+
+const GROUP_ACTIONS: QuickAction[] = [
+  { label: "Gasto", text: "lançar um gasto" },
+  { label: "Recebido", text: "lançar um recebimento" },
+  { label: "O que lançamos", text: "o que lançamos neste mês" },
+  { label: "Quem gastou", text: "quem gastou neste mês" },
+];
+
+const ACTIONS: QuickAction[] = [
+  { label: "Gasto", text: "lançar um gasto" },
+  { label: "Recebido", text: "lançar um recebimento" },
+  { label: "Parcelado", text: "lançar um gasto parcelado" },
+  { label: "Como está o mês?", text: "como está o mês?" },
+];
 
 export function GuideProvider({ children }: { children: ReactNode }) {
   const { refresh } = useFinance();
@@ -66,7 +64,6 @@ export function GuideProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
-  const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [focusChart, setFocusChart] = useState<AssistantChart | null>(null);
   const [interview, setInterview] = useState<InterviewState | null>(null);
@@ -87,26 +84,34 @@ export function GuideProvider({ children }: { children: ReactNode }) {
   const drag = useRef<{ offsetX: number; offsetY: number; startX: number; startY: number; moved: boolean } | null>(null);
   const location = useLocation();
   const group = location.pathname.startsWith("/conjunto");
-  const recognition = useRef<SpeechRecognition | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+
+  // Ao girar o aparelho, o botão arrastado volta para dentro da tela.
+  useEffect(() => {
+    const keepInside = () => setBubble((current) => current ? {
+      x: Math.max(8, Math.min(current.x, window.innerWidth - 72)),
+      y: Math.max(8, Math.min(current.y, window.innerHeight - (window.innerWidth < 1024 ? 150 : 72))),
+    } : null);
+    window.addEventListener("resize", keepInside);
+    return () => window.removeEventListener("resize", keepInside);
+  }, []);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [items, notice, open]);
-
-  useEffect(() => () => recognition.current?.stop(), []);
+  }, [items, notice, open, loading]);
 
   useEffect(() => {
     let cancel = false;
     void loadAssistantMessages().then((messages) => {
       if (cancel || !messages.length) return;
-      const restored = messages.map((message) => {
-        const payload = message.payload && typeof message.payload === "object" ? message.payload as { confirmation?: Confirmation | null; chart?: AssistantChart | null; place?: AssistantPlace | null; interview?: InterviewState | null } : {};
+      const restored = messages.map((message, index) => {
+        const payload = message.payload && typeof message.payload === "object" ? message.payload as { preview?: AssistantPreview | null; chart?: AssistantChart | null; place?: AssistantPlace | null; interview?: InterviewState | null } : {};
         return {
           id: message.id,
           role: message.role,
           content: message.content,
-          confirmation: payload.confirmation ?? null,
+          // Só a última mensagem pode ter uma prévia ainda sem resposta.
+          preview: index === messages.length - 1 && payload.preview && previewReady(payload.preview) ? payload.preview : null,
           chart: payload.chart ?? null,
           place: payload.place ?? null,
         };
@@ -118,43 +123,83 @@ export function GuideProvider({ children }: { children: ReactNode }) {
 
   function openGuide() {
     const welcome = group ? GROUP_WELCOME : WELCOME;
-    setItems((current) => current.length ? current : [{ id: crypto.randomUUID(), role: "assistant", content: welcome, confirmation: null, chart: null, place: null }]);
+    setItems((current) => current.length ? current : [{ id: crypto.randomUUID(), role: "assistant", content: welcome, preview: null, chart: null, place: null }]);
     setOpen(true);
   }
 
   function say(content: string) {
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content, confirmation: null, chart: null, place: null }]);
+    setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content, preview: null, chart: null, place: null }]);
   }
 
   function stopEntry(content: string) {
     setInterview(null);
     setAccountMode(false);
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, confirmation: null, chart: null, place: null }]);
+    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, preview: null, chart: null, place: null }]);
     say(group ? "Parei esse lançamento. Diga o nome, o valor e a data, ou pergunte o que vocês lançaram." : "Parei esse lançamento. Diga o nome, o valor e a data.");
   }
 
-  async function send(raw?: string, options?: { guide?: "account" | null; interview?: InterviewState | null }) {
-    const content = (raw ?? text).trim();
-    if (!content || loading) return;
+  async function send(raw?: string, options?: { fresh?: boolean; audio?: VoiceClip }) {
+    const audio = options?.audio ?? null;
+    const content = audio ? "" : (raw ?? text).trim();
+    if ((!content && !audio) || loading) return;
     setText("");
     setNotice(null);
-    const guide = options?.guide === null ? undefined : options?.guide ?? (accountMode ? "account" as const : undefined);
-    const currentInterview = options && "interview" in options ? options.interview ?? null : interview;
-    if ((guide === "account" || currentInterview) && isSkip(content)) {
+    const last = items[items.length - 1];
+    const waiting = !options?.fresh && last?.preview ? last : null;
+    if (content && waiting?.preview) {
+      const answer = previewAnswer(content);
+      if (answer === "dismiss") {
+        dismiss(waiting.id, waiting.preview, content);
+        return;
+      }
+      if (answer === "confirm") {
+        if (previewReady(waiting.preview)) void confirm(waiting.id, waiting.preview, content);
+        else setNotice("Falta completar um item da prévia antes de salvar.");
+        return;
+      }
+    }
+    const currentInterview = options?.fresh ? null : interview;
+    if ((accountMode || currentInterview) && content && isSkip(content)) {
       stopEntry(content);
       return;
     }
     const history = items.slice(-20).map((item) => ({ role: item.role, content: item.content }));
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, confirmation: null, chart: null, place: null }]);
-    if (!group) void saveAssistantMessage("user", content).catch(() => undefined);
+    const spokenId = crypto.randomUUID();
+    setItems((current) => [...current, { id: spokenId, role: "user", content: content || "🎤 Áudio enviado", preview: null, chart: null, place: null }]);
+    if (!group && content) void saveAssistantMessage("user", content).catch(() => undefined);
     setLoading(true);
     try {
-      const response = await askAssistant({ mode: "interpret", text: content, history, guide: group ? undefined : guide, interview: currentInterview, household: group });
+      const response = await askAssistant({
+        mode: "interpret",
+        text: content,
+        audio,
+        history,
+        interview: currentInterview,
+        pending: waiting?.preview ?? null,
+        household: group,
+        today: todayISO(),
+        now: new Date().toTimeString().slice(0, 5),
+      });
+      const heard = response.heard?.trim() || null;
+      const spokenAnswer = heard && waiting?.preview ? previewAnswer(heard) : null;
+      if (heard && spokenAnswer && waiting?.preview && (spokenAnswer === "dismiss" || previewReady(waiting.preview))) {
+        setItems((current) => current.filter((item) => item.id !== spokenId));
+        if (spokenAnswer === "dismiss") dismiss(waiting.id, waiting.preview, heard);
+        else await confirm(waiting.id, waiting.preview, heard);
+        return;
+      }
+      const preview = response.preview ?? null;
       if (response.chart) setFocusChart(response.chart);
       setInterview(response.interview ?? null);
-      if (response.saved) await refresh();
-      setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content: response.reply, confirmation: response.confirmation, chart: response.chart ?? null, place: response.place ?? null }]);
-      if (!group) void saveAssistantMessage("assistant", response.reply, { confirmation: response.confirmation, chart: response.chart ?? null, place: response.place ?? null, interview: response.interview ?? null }).catch(() => undefined);
+      setItems((current) => current
+        .map((item) => item.id === spokenId && heard ? { ...item, content: heard } : response.replaces && item.id === waiting?.id ? { ...item, preview: null } : item)
+        .concat({ id: crypto.randomUUID(), role: "assistant", content: response.reply, preview, chart: response.chart ?? null, place: response.place ?? null }));
+      if (!group) {
+        void (async () => {
+          if (heard) await saveAssistantMessage("user", heard);
+          await saveAssistantMessage("assistant", response.reply, { preview, chart: response.chart ?? null, place: response.place ?? null, interview: response.interview ?? null });
+        })().catch(() => undefined);
+      }
     } catch (error) {
       toast(errorMessage(error), "error");
     } finally {
@@ -162,44 +207,41 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  function listen() {
-    if (listening) {
-      recognition.current?.stop();
-      setListening(false);
-      return;
-    }
-    const engine = speechRecognizer();
-    if (!engine) {
-      setNotice("Este navegador não ouve áudio. Escreva a resposta no campo abaixo. O Chrome e o Edge costumam ouvir.");
-      return;
-    }
-    recognition.current = engine;
-    let finalText = "";
-    engine.onresult = (event) => {
-      let spoken = "";
-      for (let index = 0; index < event.results.length; index += 1) spoken += event.results[index]?.[0]?.transcript ?? "";
-      finalText = spoken.trim();
-      setText(finalText);
-    };
-    engine.onerror = () => setNotice("Não consegui usar o microfone. Permita o acesso ou escreva a resposta.");
-    engine.onend = () => {
-      setListening(false);
-      if (finalText) void send(finalText);
-    };
-    setListening(true);
-    setNotice("Estou ouvindo. Fale a resposta e faça uma pausa.");
-    engine.start();
+  const voice = useVoice({
+    onText: setText,
+    onDone: (spoken) => void send(spoken),
+    onAudio: (audio) => void send(undefined, { audio }),
+    onNotice: setNotice,
+  });
+  const listening = voice.listening;
+
+  function editPreview(itemId: string, preview: AssistantPreview) {
+    setItems((current) => current.map((item) => item.id === itemId ? { ...item, preview } : item));
   }
 
-  async function confirm(itemId: string, confirmation: Confirmation) {
+  function closePreview(itemId: string, preview: AssistantPreview, said: string | null, reply: string, place: AssistantPlace | null) {
+    const added: ChatItem[] = [{ id: crypto.randomUUID(), role: "assistant", content: reply, preview: null, chart: null, place }];
+    if (said) added.unshift({ id: crypto.randomUUID(), role: "user", content: said, preview: null, chart: null, place: null });
+    setItems((current) => current.map((item) => item.id === itemId ? { ...item, preview: null } : item).concat(added));
+    if (preview.household) return;
+    void (async () => {
+      if (said) await saveAssistantMessage("user", said);
+      await saveAssistantMessage("assistant", reply, { place });
+    })().catch(() => undefined);
+  }
+
+  function dismiss(itemId: string, preview: AssistantPreview, said: string | null = null) {
+    setNotice(null);
+    closePreview(itemId, preview, said, "Descartei. Nada foi salvo.", null);
+  }
+
+  async function confirm(itemId: string, preview: AssistantPreview, said: string | null = null) {
     setLoading(true);
+    setNotice(null);
     try {
-      const response: AssistantResponse = await askAssistant({ mode: "confirm", kind: confirmation.kind, draft: confirmation.draft });
-      setItems((current) => current.map((item) => item.id === itemId ? { ...item, confirmation: null } : item).concat({ id: crypto.randomUUID(), role: "assistant", content: response.reply, confirmation: null, chart: null, place: response.place ?? null }));
+      const response = await askAssistant({ mode: "confirm", kind: "preview", preview, today: todayISO() });
+      closePreview(itemId, preview, said, response.reply, response.place ?? null);
       await refresh();
-      setInterview(null);
-      setAccountMode(false);
-      setNotice("Salvo. O número já entra na visão geral.");
     } catch (error) {
       toast(errorMessage(error), "error");
     } finally {
@@ -213,36 +255,41 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     <GuideContext.Provider value={{ openGuide, focusChart }}>
       {children}
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 sm:items-center sm:p-4">
-          <div className="flex h-[100dvh] max-h-[100dvh] w-full flex-col border border-line bg-surface shadow-2xl sm:h-auto sm:max-h-[92vh] sm:max-w-lg sm:rounded-3xl" style={{ paddingTop: "env(safe-area-inset-top)" }}>
-            <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 sm:items-center sm:p-4 [@media(max-height:500px)]:p-0">
+          <div className="sheet-up flex h-[100dvh] max-h-[100dvh] w-full flex-col border border-line bg-surface shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:max-w-lg sm:rounded-3xl [@media(max-height:500px)]:h-[100dvh] [@media(max-height:500px)]:max-h-[100dvh] [@media(max-height:500px)]:max-w-none [@media(max-height:500px)]:rounded-none" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+            <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 [@media(max-height:500px)]:items-center [@media(max-height:500px)]:py-1">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-accent">Assistente</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-accent [@media(max-height:500px)]:hidden">Assistente</p>
                 <h2 className="mt-1 text-lg font-semibold">Chat do Contas</h2>
               </div>
-              <button className="rounded-xl border border-line p-2" onClick={() => setOpen(false)} aria-label="Fechar"><X size={16} /></button>
+              <button className="press grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line" onClick={() => setOpen(false)} aria-label="Fechar"><X size={16} /></button>
             </div>
-            <div ref={listRef} className="min-h-64 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+            <div ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 sm:min-h-64 sm:px-5 [@media(max-height:500px)]:min-h-0 py-4">
               {items.map((item) => (
-                <div key={item.id} className={`w-fit max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === "user" ? "ml-auto bg-accent text-white" : "bg-surface-2"}`}>
+                <div key={item.id} className={`rise ${item.preview ? "w-full" : "w-fit max-w-[85%]"} rounded-2xl px-4 py-3 text-sm leading-6 [overflow-wrap:anywhere] ${item.role === "user" ? "ml-auto bg-accent text-white" : "bg-surface-2"}`}>
                   <p className="whitespace-pre-line">{item.content}</p>
                   {item.chart ? <AnswerChart title={item.chart.title} kind={item.chart.kind} points={item.chart.points} /> : null}
                   {item.place ? <PlaceLink place={item.place} onGo={() => setOpen(false)} /> : null}
-                  {item.confirmation ? <ConfirmationCard confirmation={item.confirmation} disabled={loading} confirmLabel="Pode salvar" onDismiss={() => setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, confirmation: null } : entry))} onConfirm={(next) => void confirm(item.id, next)} /> : null}
+                  {item.preview ? <LaunchPreview preview={item.preview} disabled={loading} onChange={(preview) => editPreview(item.id, preview)} onConfirm={() => { if (item.preview) void confirm(item.id, item.preview); }} onDismiss={() => { if (item.preview) dismiss(item.id, item.preview); }} /> : null}
                 </div>
               ))}
+              {loading ? (
+                <div className="flex w-fit items-center gap-1.5 rounded-2xl bg-surface-2 px-4 py-4" role="status" aria-label="Pensando">
+                  {[0, 1, 2].map((dot) => <span key={dot} className="h-2 w-2 animate-bounce rounded-full bg-accent" style={{ animationDelay: `${dot * 140}ms` }} />)}
+                </div>
+              ) : null}
               {notice ? <p className="rounded-2xl bg-income-soft px-4 py-3 text-sm leading-6 text-income">{notice}</p> : null}
             </div>
-            <div className="space-y-3 border-t border-line px-4 py-3 sm:px-5 sm:py-4" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-              <div className="flex flex-wrap gap-2">
+            <div className="space-y-3 border-t border-line px-4 py-3 sm:px-5 sm:py-4 [@media(max-height:500px)]:flex [@media(max-height:500px)]:items-end [@media(max-height:500px)]:gap-2 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:py-2" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+              <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [@media(max-height:500px)]:hidden">
                 {(followUps.length ? followUps.map((label) => ({ label, text: label, fresh: false })) : (group ? GROUP_ACTIONS : ACTIONS).map((action) => ({ ...action, fresh: true }))).map((action) => (
-                  <button key={action.label} className="rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs font-medium" disabled={loading} type="button" onClick={() => { if (action.fresh) { setInterview(null); setAccountMode(false); } void send(action.text, action.fresh ? { guide: null, interview: null } : undefined); }}>{action.label}</button>
+                  <button key={action.label} className="press min-h-10 shrink-0 rounded-full border border-line bg-surface-2 px-3.5 text-sm font-medium" disabled={loading} type="button" onClick={() => { if (action.fresh) { setInterview(null); setAccountMode(false); } void send(action.text, { fresh: action.fresh }); }}>{action.label}</button>
                 ))}
-                {interview || accountMode ? <button className="rounded-full border border-line px-3 py-1.5 text-xs text-muted" type="button" onClick={() => stopEntry("só isso")}>Cancelar</button> : null}
+                {interview || accountMode ? <button className="press min-h-10 shrink-0 rounded-full border border-line px-3.5 text-sm text-muted" type="button" onClick={() => stopEntry("só isso")}>Cancelar</button> : null}
               </div>
-              <textarea className="w-full rounded-2xl border border-line bg-canvas px-3 py-3 text-sm text-ink outline-none focus:border-accent" rows={2} value={text} placeholder="Exemplo: gastei 80 de mercado hoje" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} />
+              <textarea aria-label="Mensagem" className="block w-full [@media(max-height:500px)]:h-12 rounded-2xl border border-line bg-canvas px-3 py-3 text-sm text-ink outline-none focus:border-accent" rows={2} value={text} placeholder="Conte do seu jeito: gastei 80 no mercado e 30 de Uber" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} />
               <div className="flex gap-2">
-                <button className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold ${listening ? "bg-expense text-white" : "bg-accent text-white"}`} onClick={listen} type="button">
+                <button className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold ${listening ? "animate-pulse bg-expense text-white" : "bg-accent text-white"}`} onClick={voice.toggle} disabled={loading} type="button">
                   {listening ? <Square size={16} /> : <Mic size={16} />}
                   {listening ? "Parar e enviar" : "Falar"}
                 </button>

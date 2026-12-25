@@ -4,6 +4,13 @@ export function isTrashed(notes: string | null | undefined): boolean {
   return (notes ?? "").startsWith(TRASH_MARK);
 }
 
+export function withoutTrash<A extends { name: string; archived: boolean }, T extends { notes: string | null }>(accounts: A[], transactions: T[]): { accounts: A[]; transactions: T[] } {
+  return {
+    accounts: accounts.filter((account) => !isTrashedAccount(account)),
+    transactions: transactions.filter((item) => !isTrashed(item.notes)),
+  };
+}
+
 export function trashNotes(notes: string | null | undefined): string {
   if (isTrashed(notes)) return notes?.trim() || TRASH_MARK;
   const rest = notes?.trim() ?? "";

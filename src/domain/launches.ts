@@ -48,9 +48,8 @@ export function plainName(name: string): string {
 export function amountLines(cents: number, kind: "income" | "expense"): string[] {
   const sign = kind === "income" ? "+" : "−";
   const reais = Math.abs(cents) / 100;
-  if (reais >= 1000) {
-    const mil = Math.round((reais / 1000) * 10) / 10;
-    return [`${sign}${String(mil).replace(".", ",").replace(",0", "")}`, "mil"];
-  }
-  return [`${sign}${reais.toLocaleString("pt-BR", { maximumFractionDigits: reais % 1 === 0 ? 0 : 2 })}`];
+  const short = (value: number) => value.toLocaleString("pt-BR", { maximumFractionDigits: value < 10 ? 1 : 0 });
+  if (reais >= 999_500) return [`${sign}${short(reais / 1_000_000)}`, "mi"];
+  if (reais >= 999.5) return [`${sign}${short(reais / 1000)}`, "mil"];
+  return [`${sign}${reais.toLocaleString("pt-BR", { maximumFractionDigits: reais < 10 ? 2 : 0 })}`];
 }

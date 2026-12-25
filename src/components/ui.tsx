@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { centsToInput, formatBRL, parseMoneyToCents, variationPercent } from "@/lib/money";
@@ -18,7 +18,7 @@ export function Button({ variant = "primary", loading = false, className, childr
     danger: "bg-expense text-white hover:opacity-90",
   };
   return (
-    <button {...props} type={props.type ?? "button"} disabled={props.disabled || loading} className={cx("inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60", variants[variant], className)}>
+    <button {...props} type={props.type ?? "button"} disabled={props.disabled || loading} className={cx("press inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60", variants[variant], className)}>
       {loading ? "Aguarde..." : children}
     </button>
   );
@@ -59,14 +59,14 @@ export function DateBRField({ label, value, onChange }: { label: string; value: 
   }
   return (
     <Field label={label} hint="Primeiro o dia, depois o mês e o ano.">
-      <div className="grid grid-cols-3 gap-2">
-        <Select aria-label="Dia" value={String(Math.min(day, dayCount))} onChange={(event) => commit(Number(event.target.value), month, year)}>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.75fr)_minmax(0,1.25fr)] gap-2">
+        <Select className="!px-2" aria-label="Dia" value={String(Math.min(day, dayCount))} onChange={(event) => commit(Number(event.target.value), month, year)}>
           {Array.from({ length: dayCount }, (_, index) => index + 1).map((item) => <option key={item} value={item}>{String(item).padStart(2, "0")}</option>)}
         </Select>
-        <Select aria-label="Mês" value={String(month)} onChange={(event) => commit(day, Number(event.target.value), year)}>
+        <Select className="!px-2" aria-label="Mês" value={String(month)} onChange={(event) => commit(day, Number(event.target.value), year)}>
           {MONTH_NAMES.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
         </Select>
-        <Select aria-label="Ano" value={String(year)} onChange={(event) => commit(day, month, Number(event.target.value))}>
+        <Select className="!px-2" aria-label="Ano" value={String(year)} onChange={(event) => commit(day, month, Number(event.target.value))}>
           {years.map((item) => <option key={item} value={item}>{item}</option>)}
         </Select>
       </div>
@@ -114,6 +114,12 @@ export function MoneyField({ label, value, onChange, hint }: { label: string; va
 }
 
 export function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+  const panel = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const opener = document.activeElement;
+    panel.current?.focus();
+    return () => { if (opener instanceof HTMLElement) opener.focus({ preventScroll: true }); };
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -127,11 +133,11 @@ export function Modal({ title, children, onClose, wide = false }: { title: strin
     };
   }, [onClose]);
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 sm:items-center sm:p-4" onMouseDown={onClose}>
-      <div className={cx("max-h-[92vh] w-full overflow-y-auto rounded-t-3xl border border-line bg-surface p-5 shadow-2xl sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-xl")} onMouseDown={(event) => event.stopPropagation()}>
+    <div className="fade-in fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 sm:items-center sm:p-4" onMouseDown={onClose}>
+      <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cx("sheet-up outline-none max-h-[92dvh] w-full overflow-y-auto overflow-x-hidden rounded-t-3xl border border-line bg-surface p-5 shadow-2xl sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-xl")} style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }} onMouseDown={(event) => event.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <button className="rounded-full p-1 text-muted hover:bg-surface-2" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
+          <h2 className="min-w-0 break-words text-lg font-semibold">{title}</h2>
+          <button type="button" className="press -mt-1.5 grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-2" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
         </div>
         {children}
       </div>
@@ -161,9 +167,10 @@ export function useConfirm() {
   return { confirm, dialog };
 }
 
-export function EmptyState({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
+export function EmptyState({ title, text, action, scene }: { title: string; text: string; action?: ReactNode; scene?: ReactNode }) {
   return (
     <div className="rounded-3xl border border-dashed border-line bg-surface px-6 py-10 text-center">
+      {scene ? <div className="mx-auto mb-5 max-w-sm">{scene}</div> : null}
       <h3 className="text-lg font-semibold">{title}</h3>
       <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted">{text}</p>
       {action ? <div className="mt-5">{action}</div> : null}

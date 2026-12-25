@@ -4,14 +4,24 @@ function unique(values: string[]): string[] {
   return [...new Set(values.filter(Boolean))];
 }
 
-export async function geminiJson(prompt: string, system: string): Promise<string> {
+export interface AudioClip {
+  mime: string;
+  data: string;
+}
+
+const DEADLINE_MS = 22_000;
+
+export async function geminiJson(prompt: string, system: string, audio?: AudioClip | null): Promise<string> {
   const key = process.env.GEMINI_API_KEY ?? "";
   if (!key) {
     throw new HttpError(503, "A chave GEMINI_API_KEY ainda não está no servidor. O resto do sistema funciona. Coloque a chave no .env, sem o prefixo VITE_, e reinicie.");
   }
-  const models = unique([process.env.GEMINI_MODEL ?? "", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]);
+  const models = unique([process.env.GEMINI_MODEL ?? "", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.5-flash-lite"]);
   let lastError = "A IA não respondeu.";
+  const started = Date.now();
   for (const model of models) {
+    const left = DEADLINE_MS - (Date.now() - started);
+    if (left < 2_000) break;
     let response: Response;
     try {
       response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -20,11 +30,15 @@ export async function geminiJson(prompt: string, system: string): Promise<string
           "Content-Type": "application/json",
           "x-goog-api-key": key,
         },
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(Math.min(left, 14_000)),
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
+          contents: [{ role: "user", parts: [...(audio ? [{ inlineData: { mimeType: audio.mime, data: audio.data } }] : []), { text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: "application/json",
+            ...(model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: "low" } } : {}),
+          },
         }),
       });
     } catch {
@@ -40,7 +54,10 @@ export async function geminiJson(prompt: string, system: string): Promise<string
       lastError = `O modelo ${model} não está disponível nesta chave.`;
       continue;
     }
-    if (response.status === 429) throw new HttpError(429, "A cota gratuita do Gemini acabou por enquanto. Espere um pouco e tente de novo.");
+    if (response.status === 429) {
+      lastError = "A cota gratuita do Gemini acabou por enquanto. Espere um pouco e tente de novo.";
+      continue;
+    }
     if (!response.ok) {
       lastError = "O Gemini recusou o pedido. Confira se a chave gratuita está ativa.";
       continue;

@@ -58,15 +58,17 @@ export function CalculatorPage() {
   return (
     <div className="mx-auto max-w-sm space-y-4">
       <h1 className="text-xl font-semibold sm:text-2xl">Calculadora</h1>
+      <p className="-mt-2 text-sm leading-6 text-muted">Faça a conta aqui e depois use o resultado no lançamento.</p>
       <div className="rounded-3xl border border-line bg-surface p-4">
-        <p className="min-h-16 break-all text-right text-4xl font-semibold tabular-nums">{display}</p>
+        <p className="min-h-6 text-right text-sm tabular-nums text-muted">{stored != null && operator ? `${show(stored)} ${operator}` : ""}</p>
+        <p key={fresh ? `resultado-${display}` : "digitando"} aria-live="polite" className="fade-in min-h-16 break-all text-right text-4xl font-semibold tabular-nums">{display}</p>
         <div className="mt-4 grid grid-cols-4 gap-2">
-          <button className="col-span-4 rounded-2xl bg-surface-2 py-3 text-sm font-medium" onClick={clear} type="button">Limpar</button>
+          <button className="press col-span-4 rounded-2xl bg-surface-2 py-3 text-sm font-medium" onClick={clear} type="button">Limpar</button>
           {keys.map((key) => (
             <button
               key={key}
               type="button"
-              className={cx("rounded-2xl py-4 text-lg font-medium", key === "=" ? "bg-accent text-white" : "+−×÷".includes(key) ? "bg-surface-2" : "border border-line")}
+              className={cx("press rounded-2xl py-4 text-lg font-medium", key === operator && fresh ? "bg-accent/10 text-accent ring-2 ring-accent" : key === "=" ? "bg-accent text-white" : "+−×÷".includes(key) ? "bg-surface-2" : "border border-line")}
               onClick={() => {
                 if (key === "=") equals();
                 else if ("+−×÷".includes(key)) operate(key);

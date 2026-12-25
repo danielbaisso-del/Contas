@@ -176,16 +176,301 @@ body {
   animation: report-in 0.55s ease both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .rise,
-  .attention,
-  .tap,
-  .chart-spin,
-  .chart-bar,
-  .chart-draw,
-  .report-line {
-    animation: none;
+/* Movimento do app: lista, painel, aviso e confirmação. */
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
   }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes row-out {
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+@keyframes flash {
+  0% {
+    transform: scale(0.9);
+    box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / 0.6);
+  }
+  45% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: none;
+    box-shadow: 0 0 0 14px rgb(var(--accent-rgb) / 0);
+  }
+}
+
+@keyframes month-next {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+
+@keyframes month-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+}
+
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes shimmer {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.pop {
+  animation: pop 0.38s ease-out both;
+}
+
+.fade-in {
+  animation: fade-in 0.2s ease-out both;
+}
+
+.sheet-up {
+  animation: sheet-up 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.toast-in {
+  animation: toast-in 0.28s ease-out both;
+}
+
+.check-draw path {
+  stroke-dasharray: 24;
+  animation: check-draw 0.45s 0.12s ease-out both;
+}
+
+/* Use com style={{ "--i": posição }}. Depois do décimo item, todos entram juntos. */
+.row-in {
+  animation: rise 0.32s ease-out both;
+  animation-delay: calc(min(var(--i, 0), 10) * 35ms);
+}
+
+.row-out {
+  animation: row-out 0.28s ease-in both;
+}
+
+.shake {
+  animation: shake 0.36s ease-in-out;
+}
+
+.flash {
+  animation: flash 0.9s ease-out;
+}
+
+.month-next {
+  animation: month-next 0.26s ease-out both;
+}
+
+.month-prev {
+  animation: month-prev 0.26s ease-out both;
+}
+
+.grow-x {
+  transform-origin: left;
+  animation: grow-x 0.8s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.shimmer {
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.press {
+  transition: transform 0.12s ease-out, background-color 0.15s, opacity 0.15s;
+}
+
+.press:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+@media (min-width: 640px) {
+  .sheet-up {
+    animation-name: rise;
+    animation-duration: 0.24s;
+  }
+}
+
+/* Cenas de "Como funciona". Cada peça entra no tempo --d e a cena termina parada. */
+@keyframes scene-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes scene-tap {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes scene-type {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes scene-move {
+  from {
+    opacity: 0;
+    transform: translate(var(--x, 0), var(--y, 0)) scale(var(--s, 1));
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@keyframes scene-ring {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20%,
+  60% {
+    transform: rotate(-16deg);
+  }
+  40%,
+  80% {
+    transform: rotate(16deg);
+  }
+}
+
+@keyframes scene-slice {
+  from {
+    stroke-dashoffset: var(--len);
+  }
+}
+
+.scene-in,
+.scene-tap,
+.scene-type,
+.scene-move,
+.scene-pop,
+.scene-grow {
+  animation: scene-in 0.4s var(--d, 0s) ease-out both;
+}
+
+.scene-pop {
+  animation-name: pop;
+}
+
+.scene-tap {
+  animation-name: scene-tap;
+  animation-duration: 0.7s;
+}
+
+.scene-type {
+  animation-name: scene-type;
+  animation-duration: 0.7s;
+  animation-timing-function: steps(8);
+}
+
+.scene-move {
+  animation-name: scene-move;
+  animation-duration: 0.8s;
+}
+
+.scene-grow {
+  transform-origin: left;
+  animation-name: grow-x;
+  animation-duration: 0.7s;
+}
+
+.scene-ring {
+  transform-origin: 50% 10%;
+  animation: scene-ring 0.7s var(--d, 0s) ease-in-out 2;
+}
+
+.scene-slice {
+  animation: scene-slice 0.7s var(--d, 0s) ease-out both;
+}
+
+/* Quem pede menos movimento no aparelho vê direto o estado final. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:where(button, a, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 input,
@@ -195,10 +480,28 @@ button {
   font: inherit;
 }
 
-@media (max-width: 640px) {
+/* Abaixo de 16px, o iPhone aproxima a tela sozinho ao tocar no campo. */
+@media (max-width: 640px), (pointer: coarse) {
   input,
   select,
   textarea {
-    font-size: 16px;
+    font-size: 16px !important;
   }
+}
+
+/* No iPhone, data e hora têm largura própria e passam da borda do formulário. */
+@media (pointer: coarse) {
+  input[type="date"],
+  input[type="time"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    min-height: 44px;
+  }
+}
+
+/* Celular deitado com recorte de câmera na lateral. */
+#root {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }

@@ -19,6 +19,15 @@ export function isRealized(transaction: Transaction, asOf: string): boolean {
   return false;
 }
 
+/** Um lançamento previsto vale como pago ou recebido a partir da sua data. "Pendente" e cartão continuam em aberto. */
+export function settleDue(transactions: Transaction[], today: string): Transaction[] {
+  return transactions.map((transaction) => {
+    if (transaction.status !== "planned" || transaction.creditCardId) return transaction;
+    if (transaction.occurredOn > today || effectiveDate(transaction) > today) return transaction;
+    return { ...transaction, status: transaction.type === "income" ? "received" : "paid" };
+  });
+}
+
 export interface BalanceParts {
   initialCents: number;
   inCents: number;

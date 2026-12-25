@@ -1,5 +1,6 @@
-import { buildDashboard } from "@/finance/engine";
+import { buildDashboard, settleDue } from "@/finance/engine";
 import { monthKey, todayISO } from "@/lib/dates";
+import { withoutTrash } from "@/lib/trash";
 import { normalizeText } from "@/lib/utils";
 import { mapAccount, mapCard, mapCategory, mapInvoice, mapRecurrence, mapTransaction } from "@/services/mappers";
 import type { Account, CardInvoice, Category, CreditCard, FinanceData, Recurrence, Transaction } from "@/types/models";
@@ -63,7 +64,7 @@ async function rowsFor(admin: SupabaseClient, table: string, userIds: string[]):
   return rows;
 }
 
-function dataFor(userId: string, packed: {
+export function dataFor(userId: string, packed: {
   accounts: Record<string, unknown>[];
   categories: Record<string, unknown>[];
   cards: Record<string, unknown>[];
@@ -72,11 +73,12 @@ function dataFor(userId: string, packed: {
   invoices: Record<string, unknown>[];
 }): FinanceData {
   const own = (rows: Record<string, unknown>[]) => rows.filter((row) => String(row.user_id ?? "") === userId);
+  const visible = withoutTrash(own(packed.accounts).map(mapAccount), own(packed.transactions).map(mapTransaction));
   return {
-    accounts: own(packed.accounts).map(mapAccount),
+    accounts: visible.accounts,
     categories: own(packed.categories).map(mapCategory),
     cards: own(packed.cards).map(mapCard),
-    transactions: own(packed.transactions).map((row) => ({ ...mapTransaction(row), notes: null, externalId: null })),
+    transactions: settleDue(visible.transactions.map((item) => ({ ...item, notes: null, externalId: null })), todayISO()),
     recurrences: own(packed.recurrences).map((row) => ({ ...mapRecurrence(row), notes: null })),
     invoices: own(packed.invoices).map(mapInvoice),
     goals: [],

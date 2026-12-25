@@ -1,8 +1,9 @@
 import { planBankInstallments } from "@/finance/installments";
+import { movedOccurrence } from "@/finance/recurrence";
 import { todayISO } from "@/lib/dates";
 import { isTrashedAccount } from "@/lib/trash";
 import { supabase } from "@/services/supabase";
-import type { Account } from "@/types/models";
+import type { Account, Transaction } from "@/types/models";
 
 async function userId(): Promise<string> {
   const { data } = await supabase.auth.getUser();
@@ -48,12 +49,14 @@ export async function saveSimpleLaunch(input: {
   occurredOn: string;
   installments: number;
   id?: string;
+  current?: Transaction;
 }, accounts: Account[]): Promise<void> {
   const accountId = await ensureWallet(accounts);
   const today = todayISO();
   const count = input.id ? 1 : Math.min(48, Math.max(1, input.installments));
   const statusFor = (date: string) => date > today ? "planned" : input.kind === "income" ? "received" : "paid";
   if (input.id || count === 1) {
+    const moved = movedOccurrence(input.current, input.occurredOn);
     const row = {
       description: input.name.trim(),
       amount_cents: input.amountCents,
@@ -66,6 +69,7 @@ export async function saveSimpleLaunch(input: {
       credit_card_id: null,
       destination_account_id: null,
       payment_method: null,
+      ...(moved ? { external_id: moved } : {}),
     };
     const query = input.id
       ? supabase.from("transactions").update(row).eq("id", input.id)

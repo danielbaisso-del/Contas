@@ -1,5 +1,6 @@
 import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import { order, prefersReducedMotion } from "@/components/motion";
 import { formatDateBR } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 
@@ -159,7 +160,7 @@ function SpendDonut({ rows, centerLabel, centerCents, centerDate, percentOf = "d
       <div className="relative mx-auto h-56 w-full max-w-[16rem]">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <Pie data={visible} dataKey="totalCents" nameKey="name" innerRadius={68} outerRadius={96} startAngle={90} endAngle={-270} paddingAngle={visible.length > 1 ? 2 : 0} stroke="var(--surface)" strokeWidth={visible.length > 1 ? 3 : 0}>
+            <Pie isAnimationActive={!prefersReducedMotion()} animationDuration={700} data={visible} dataKey="totalCents" nameKey="name" innerRadius={68} outerRadius={96} startAngle={90} endAngle={-270} paddingAngle={visible.length > 1 ? 2 : 0} stroke="var(--surface)" strokeWidth={visible.length > 1 ? 3 : 0}>
               {visible.map((row, index) => <Cell key={row.name} fill={row.color || sliceColors[index % sliceColors.length]} />)}
             </Pie>
             <Tooltip formatter={(value: number, _name: string, item: { payload?: { name?: string } }) => [formatBRL(Number(value)), item?.payload?.name ?? ""]} contentStyle={tooltipStyle} />
@@ -175,7 +176,7 @@ function SpendDonut({ rows, centerLabel, centerCents, centerDate, percentOf = "d
       </div>
       <ul className="mt-2 divide-y divide-line">
         {visible.map((row, index) => (
-          <li key={`${row.status ?? ""}-${row.name}`} className="flex items-center justify-between gap-3 py-2.5">
+          <li key={`${row.status ?? ""}-${row.name}`} style={order(index)} className="row-in flex items-center justify-between gap-3 py-2.5">
             <span className="flex min-w-0 items-center gap-2">
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: row.color || sliceColors[index % sliceColors.length] }} />
               <span className="min-w-0">
@@ -215,7 +216,7 @@ function SpendBars({ rows }: { rows: Array<{ name: string; totalCents: number }>
             <span className="shrink-0 font-semibold tabular-nums">{formatBRL(row.totalCents)}</span>
           </div>
           <div className="mt-1.5 h-2 overflow-hidden rounded-full" style={{ background: "var(--line)" }}>
-            <div className="h-2 rounded-full" style={{ width: `${Math.max(row.totalCents > 0 ? 4 : 0, Math.round((row.totalCents / peak) * 100))}%`, background: sliceColors[index % sliceColors.length] }} />
+            <div className="grow-x h-2 rounded-full" style={{ width: `${Math.max(row.totalCents > 0 ? 4 : 0, Math.round((row.totalCents / peak) * 100))}%`, background: sliceColors[index % sliceColors.length] }} />
           </div>
         </li>
       ))}
