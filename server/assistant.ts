@@ -1,13 +1,11 @@
-import { accountDraftSchema, intentSchema, launchDraftSchema, transactionDraftSchema, transferDraftSchema, type AssistantPlace, type AssistantResponse, type InterviewState, type LaunchDraft, type TransactionDraft } from "@/domain/assistant";
+import { accountDraftSchema, intentSchema, previewSchema, transactionDraftSchema, transferDraftSchema, type AssistantPlace, type AssistantResponse, type InterviewState, type TransactionDraft } from "@/domain/assistant";
 import { type GroundLaunch, type UnderstoodDraft } from "@/domain/ground";
-import { explicitDate, inferEntry, readAmountCents, rememberedText } from "@/domain/interview";
-import { launchConfirmation, launchSummary } from "@/domain/launchDraft";
+import { explicitDate, inferEntry, readAmountCents } from "@/domain/interview";
 import { launchItems, plainName } from "@/domain/launches";
-import { conductSimple } from "@/domain/simpleEntry";
 import { resolveAmountCents, suggestCategory } from "@/domain/resolveText";
 import { accountBalance } from "@/finance/engine";
 import { planBankInstallments, planCardInstallments, installmentsForDatabase } from "@/finance/installments";
-import { formatDateBR, monthKey, todayISO } from "@/lib/dates";
+import { addDays, formatDateBR, monthKey, todayISO } from "@/lib/dates";
 import { accountTypeLabel, COLORS } from "@/lib/labels";
 import { formatBRL, parseMoneyToCents } from "@/lib/money";
 import { isTrashed, isTrashedAccount } from "@/lib/trash";
@@ -18,7 +16,9 @@ import { placeAfterSave } from "./answers";
 import { householdBundle, type HouseholdBundle } from "./household";
 import { geminiJson, parseModelJson } from "./gemini";
 import { HttpError, readJson, sendJson, type NodeRequest, type NodeResponse } from "./http";
+import { savePreview } from "./savePreview";
 import { requireUser, userClient } from "./supabase";
+import { readAudio, understand } from "./understand";
 
 const SYSTEM = `Você é a conversa do aplicativo Contas. Fale como uma IA que entende português, datas, valores e o que a pessoa já disse. Devolva somente JSON.
 Os números do contexto são os dados gravados. Use só esses centavos. Não invente saldo e não escreva SQL.
@@ -282,6 +282,12 @@ async function confirmDraft(token: string, body: Record<string, unknown>, data: 
   return { reply: `${draft.type === "income" ? "Receita" : "Despesa"} de ${formatBRL(draft.amount_cents)} salva.\n\nA visão geral deste mês já mostra o valor nos gráficos.`, place: placeAfterSave("transaction", draft) };
 }
 
+/** O servidor roda em UTC. O dia certo é o do aparelho, desde que esteja a no máximo um dia do servidor. */
+export function clientToday(value: unknown, server = todayISO()): string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return server;
+  return [addDays(server, -1), server, addDays(server, 1)].includes(value) ? value : server;
+}
+
 function isGroupQuestion(text: string): boolean {
   const normalized = normalizeText(text);
   return /\b(quem gastou|quem recebeu|quem lancou|o que lancamos|o que foi lancado|o que entrou|o que saiu|quanto gastamos|quanto entrou|quanto recebemos|lancamentos)\b/.test(normalized);
@@ -311,35 +317,14 @@ function groupLaunchReply(bundle: HouseholdBundle, text: string, today: string):
   return ["Lançamentos deste mês:", "", ...lines, "", `Entrou ${formatBRL(entered)}. Saiu ${formatBRL(left)}.`].join("\n");
 }
 
-async function answerHousehold(userId: string, email: string, text: string, today: string, res: NodeResponse, interview: InterviewState | null, context: string): Promise<void> {
-  let bundle: HouseholdBundle | null = null;
-  try {
-    bundle = await householdBundle(userId, email);
-  } catch (error) {
-    if (isGroupQuestion(text)) throw error;
-  }
-  if (isGroupQuestion(text)) {
-    sendJson(res, 200, {
-      reply: bundle ? groupLaunchReply(bundle, text, today) : "Ainda não há um grupo aceito. Envie o convite pelo e-mail e espere a outra pessoa aceitar.",
-      place: { label: "Ver o calendário do grupo", to: "/conjunto" },
-      interview: null,
-      confirmation: null,
-    });
-    return;
-  }
-  const simple = conductSimple(text, interview, today, interview ? context : "");
-  const launch = simple.ready && simple.state ? launchConfirmation(simple.state, true, crypto.randomUUID()) : null;
-  if (!launch) {
-    const question = simple.question ?? "Diga o nome, o valor e a data.";
-    const hint = simple.state ? "" : "\n\nNo grupo, você também pode perguntar o que vocês lançaram ou quem gastou.";
-    sendJson(res, 200, { reply: `${question}${hint}`, interview: simple.state, confirmation: null });
-    return;
-  }
-  sendJson(res, 200, { reply: previewReply(launch.draft), interview: null, confirmation: null, launch });
-}
-
-function previewReply(draft: LaunchDraft): string {
-  return `Entendi: ${launchSummary(draft)}. Confira e toque em Salvar, ou responda sim.`;
+async function answerHousehold(userId: string, email: string, text: string, today: string): Promise<AssistantResponse> {
+  const bundle = await householdBundle(userId, email);
+  return {
+    reply: bundle ? groupLaunchReply(bundle, text, today) : "Ainda não há um grupo aceito. Envie o convite pelo e-mail e espere a outra pessoa aceitar.",
+    place: { label: "Ver o calendário do grupo", to: "/conjunto" },
+    interview: null,
+    confirmation: null,
+  };
 }
 
 function readInterview(value: unknown): InterviewState | null {
@@ -665,67 +650,43 @@ async function walletId(token: string, userId: string, data: FinanceData): Promi
   return String(inserted.data.id);
 }
 
-async function saveLaunch(token: string, userId: string, email: string, body: Record<string, unknown>, data: FinanceData, today: string): Promise<{ reply: string; place: AssistantPlace }> {
-  const parsed = launchDraftSchema.safeParse(body.draft);
-  if (!parsed.success) throw new HttpError(400, "Falta nome, valor ou data.");
-  const draft = parsed.data;
-  const count = draft.installments;
-  const accountId = await walletId(token, userId, data);
-  const groupId = count > 1 ? crypto.randomUUID() : null;
-  const rows = planBankInstallments({ totalCents: draft.amount_cents, count, firstDate: draft.occurred_on }).map((part) => ({
-    user_id: userId,
-    description: count > 1 ? `${draft.description} (${part.number}/${count})` : draft.description,
-    amount_cents: part.amountCents,
-    type: draft.type,
-    account_id: accountId,
-    occurred_on: part.occurredOn,
-    due_on: part.dueOn,
-    status: part.occurredOn > today ? "planned" : draft.type === "income" ? "received" : "paid",
-    installment_group_id: groupId,
-    installment_number: count > 1 ? part.number : null,
-    installment_total: count > 1 ? count : null,
-    // O índice único de external_id impede gravar duas vezes a mesma prévia.
-    external_id: `chat:${draft.request_id}:${part.number}`,
-  }));
-  const { error } = await userClient(token).from("transactions").insert(rows);
-  if (error && error.code !== "23505") throw new HttpError(400, "Não consegui salvar o lançamento.");
-  const reply = error ? "Esse lançamento já estava salvo. Não gravei de novo." : `Salvei o ${launchSummary(draft)}.`;
-  const inGroup = draft.household && await householdBundle(userId, email).then(Boolean, () => false);
-  return inGroup
-    ? { reply: error ? reply : `${reply} Ele entra no calendário do grupo.`, place: { label: "Ver no calendário do grupo", to: `/conjunto?dia=${draft.occurred_on}` } }
-    : { reply, place: { label: "Ver no calendário", to: `/?dia=${draft.occurred_on}` } };
-}
-
 export async function handleAssistant(req: NodeRequest, res: NodeResponse): Promise<void> {
   try {
     if (req.method !== "POST") throw new HttpError(405, "Use POST.");
     const user = await requireUser(req);
-    const body = await readJson(req);
+    const body = await readJson(req, 1_500_000);
+    const today = clientToday(body.today);
     const data = await loadData(user.token);
     if (body.mode === "confirm") {
-      const saved = body.kind === "launch"
-        ? await saveLaunch(user.token, user.id, user.email, body, data, todayISO())
+      const saved = body.kind === "preview"
+        ? await savePreview(user, body.preview, data, today, (accountData) => walletId(user.token, user.id, accountData))
         : await confirmDraft(user.token, body, data);
       sendJson(res, 200, { reply: saved.reply, place: saved.place, confirmation: null });
       return;
     }
+    const audio = readAudio(body.audio);
     const text = String(body.text ?? "").trim();
-    if (text.length < 2) throw new HttpError(400, "Escreva o que você quer fazer.");
+    if (!audio && text.length < 2) throw new HttpError(400, "Escreva o que você quer fazer.");
     if (text.length > 2000) throw new HttpError(400, "A mensagem pode ter no máximo 2000 caracteres.");
-    const today = todayISO();
-    if (body.household === true) {
-      await answerHousehold(user.id, user.email, text, today, res, readInterview(body.interview), rememberedText(body.history));
+    const household = body.household === true;
+    if (household && !audio && isGroupQuestion(text)) {
+      sendJson(res, 200, await answerHousehold(user.id, user.email, text, today));
       return;
     }
-    const interview = readInterview(body.interview);
-    const context = rememberedText(body.history);
-    const simple = conductSimple(text, interview, today, interview ? context : "");
-    const launch = simple.ready && simple.state ? launchConfirmation(simple.state, false, crypto.randomUUID()) : null;
-    if (!launch) {
-      sendJson(res, 200, { reply: simple.question ?? "Diga o nome, o valor e a data.", interview: simple.state, confirmation: null });
-      return;
-    }
-    sendJson(res, 200, { reply: previewReply(launch.draft), interview: null, confirmation: null, launch });
+    const response = await understand({
+      userId: user.id,
+      text,
+      audio,
+      data,
+      today,
+      now: typeof body.now === "string" && /^\d{2}:\d{2}$/.test(body.now) ? body.now : null,
+      interview: readInterview(body.interview),
+      history: body.history,
+      pending: previewSchema.safeParse(body.pending).data ?? null,
+      household,
+    });
+    const heard = response.heard ?? "";
+    sendJson(res, 200, household && heard && isGroupQuestion(heard) ? { ...await answerHousehold(user.id, user.email, heard, today), heard } : response);
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 400;
     const message = error instanceof Error ? error.message : "Não consegui concluir o pedido.";

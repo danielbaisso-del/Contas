@@ -3,13 +3,15 @@ import { useLocation } from "react-router-dom";
 import { Mic, Sparkles, Square, X } from "lucide-react";
 import { AnswerChart } from "@/components/Charts";
 import { LaunchPreview } from "@/components/LaunchPreview";
+import { useVoice, type VoiceClip } from "@/components/useVoice";
 import { PlaceLink } from "@/components/PlaceLink";
 import { useFinance } from "@/context/FinanceContext";
 import { useToast } from "@/context/ToastContext";
-import type { AssistantChart, AssistantPlace, InterviewState, LaunchConfirmation, LaunchDraft } from "@/domain/assistant";
-import { launchReady, previewAnswer } from "@/domain/launchDraft";
+import type { AssistantChart, AssistantPlace, AssistantPreview, InterviewState } from "@/domain/assistant";
+import { previewAnswer, previewReady } from "@/domain/launchDraft";
 import { simpleChips } from "@/domain/simpleEntry";
 import { isSkip } from "@/domain/guide";
+import { todayISO } from "@/lib/dates";
 import { errorMessage } from "@/lib/utils";
 import { askAssistant } from "@/services/ai";
 import { loadAssistantMessages, saveAssistantMessage } from "@/services/data";
@@ -19,7 +21,7 @@ interface ChatItem {
   id: string;
   role: "user" | "assistant";
   content: string;
-  launch: LaunchConfirmation | null;
+  preview: AssistantPreview | null;
   chart: AssistantChart | null;
   place: AssistantPlace | null;
 }
@@ -32,32 +34,27 @@ export function useGuide() {
   return value;
 }
 
-const WELCOME = "Diga o nome, o valor e a data. Exemplo: gastei 80 de mercado hoje. Se for parcelado, diga em quantas vezes.";
-const GROUP_WELCOME = "Aqui eu vejo os gastos e recebimentos de quem aceitou. Posso lançar o seu, com nome, valor e data. Também digo o que vocês lançaram.";
+const WELCOME = "Oi! Me conte do seu jeito, falando ou escrevendo. Pode dizer várias coisas de uma vez.\n\n• gastei 80 no mercado e 30 de Uber ontem\n• recebi 3 mil de salário dia 5\n• quanto gastei este mês?\n\nEu mostro o que entendi e só salvo quando você confirmar.";
+const GROUP_WELCOME = "Aqui eu vejo os gastos e recebimentos de quem aceitou o convite. Conte o que você gastou ou recebeu, do seu jeito, ou pergunte o que vocês lançaram.\n\nEu só salvo quando você confirmar.";
 
-const GROUP_ACTIONS: Array<{ label: string; text: string; kind: "entry" | "ask" }> = [
-  { label: "Gasto", text: "lançar um gasto", kind: "entry" },
-  { label: "Recebido", text: "lançar um recebimento", kind: "entry" },
-  { label: "Parcelado", text: "lançar um gasto parcelado", kind: "entry" },
-  { label: "O que lançamos", text: "o que lançamos neste mês", kind: "ask" },
-  { label: "Quem gastou", text: "quem gastou neste mês", kind: "ask" },
-];
-
-const ACTIONS: Array<{ label: string; text: string; kind: "entry" }> = [
-  { label: "Gasto", text: "lançar um gasto", kind: "entry" },
-  { label: "Recebido", text: "lançar um recebimento", kind: "entry" },
-  { label: "Parcelado", text: "lançar um gasto parcelado", kind: "entry" },
-];
-
-function speechRecognizer() {
-  const ctor = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-  if (!ctor) return null;
-  const recognition = new ctor();
-  recognition.lang = "pt-BR";
-  recognition.interimResults = true;
-  recognition.continuous = false;
-  return recognition;
+interface QuickAction {
+  label: string;
+  text: string;
 }
+
+const GROUP_ACTIONS: QuickAction[] = [
+  { label: "Gasto", text: "lançar um gasto" },
+  { label: "Recebido", text: "lançar um recebimento" },
+  { label: "O que lançamos", text: "o que lançamos neste mês" },
+  { label: "Quem gastou", text: "quem gastou neste mês" },
+];
+
+const ACTIONS: QuickAction[] = [
+  { label: "Gasto", text: "lançar um gasto" },
+  { label: "Recebido", text: "lançar um recebimento" },
+  { label: "Parcelado", text: "lançar um gasto parcelado" },
+  { label: "Como está o mês?", text: "como está o mês?" },
+];
 
 export function GuideProvider({ children }: { children: ReactNode }) {
   const { refresh } = useFinance();
@@ -67,7 +64,6 @@ export function GuideProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
-  const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [focusChart, setFocusChart] = useState<AssistantChart | null>(null);
   const [interview, setInterview] = useState<InterviewState | null>(null);
@@ -88,27 +84,24 @@ export function GuideProvider({ children }: { children: ReactNode }) {
   const drag = useRef<{ offsetX: number; offsetY: number; startX: number; startY: number; moved: boolean } | null>(null);
   const location = useLocation();
   const group = location.pathname.startsWith("/conjunto");
-  const recognition = useRef<SpeechRecognition | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [items, notice, open]);
-
-  useEffect(() => () => recognition.current?.stop(), []);
+  }, [items, notice, open, loading]);
 
   useEffect(() => {
     let cancel = false;
     void loadAssistantMessages().then((messages) => {
       if (cancel || !messages.length) return;
       const restored = messages.map((message, index) => {
-        const payload = message.payload && typeof message.payload === "object" ? message.payload as { launch?: LaunchConfirmation | null; chart?: AssistantChart | null; place?: AssistantPlace | null; interview?: InterviewState | null } : {};
+        const payload = message.payload && typeof message.payload === "object" ? message.payload as { preview?: AssistantPreview | null; chart?: AssistantChart | null; place?: AssistantPlace | null; interview?: InterviewState | null } : {};
         return {
           id: message.id,
           role: message.role,
           content: message.content,
           // Só a última mensagem pode ter uma prévia ainda sem resposta.
-          launch: index === messages.length - 1 ? payload.launch ?? null : null,
+          preview: index === messages.length - 1 && payload.preview && previewReady(payload.preview) ? payload.preview : null,
           chart: payload.chart ?? null,
           place: payload.place ?? null,
         };
@@ -120,50 +113,83 @@ export function GuideProvider({ children }: { children: ReactNode }) {
 
   function openGuide() {
     const welcome = group ? GROUP_WELCOME : WELCOME;
-    setItems((current) => current.length ? current : [{ id: crypto.randomUUID(), role: "assistant", content: welcome, launch: null, chart: null, place: null }]);
+    setItems((current) => current.length ? current : [{ id: crypto.randomUUID(), role: "assistant", content: welcome, preview: null, chart: null, place: null }]);
     setOpen(true);
   }
 
   function say(content: string) {
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content, launch: null, chart: null, place: null }]);
+    setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content, preview: null, chart: null, place: null }]);
   }
 
   function stopEntry(content: string) {
     setInterview(null);
     setAccountMode(false);
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, launch: null, chart: null, place: null }]);
+    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, preview: null, chart: null, place: null }]);
     say(group ? "Parei esse lançamento. Diga o nome, o valor e a data, ou pergunte o que vocês lançaram." : "Parei esse lançamento. Diga o nome, o valor e a data.");
   }
 
-  async function send(raw?: string, options?: { guide?: "account" | null; interview?: InterviewState | null }) {
-    const content = (raw ?? text).trim();
-    if (!content || loading) return;
+  async function send(raw?: string, options?: { fresh?: boolean; audio?: VoiceClip }) {
+    const audio = options?.audio ?? null;
+    const content = audio ? "" : (raw ?? text).trim();
+    if ((!content && !audio) || loading) return;
     setText("");
     setNotice(null);
-    const waiting = items[items.length - 1];
-    if (waiting?.launch) {
+    const last = items[items.length - 1];
+    const waiting = !options?.fresh && last?.preview ? last : null;
+    if (content && waiting?.preview) {
       const answer = previewAnswer(content);
-      if (answer) {
-        answerPreview(waiting, waiting.launch, content, answer);
+      if (answer === "dismiss") {
+        dismiss(waiting.id, waiting.preview, content);
+        return;
+      }
+      if (answer === "confirm") {
+        if (previewReady(waiting.preview)) void confirm(waiting.id, waiting.preview, content);
+        else setNotice("Falta completar um item da prévia antes de salvar.");
         return;
       }
     }
-    const guide = options?.guide === null ? undefined : options?.guide ?? (accountMode ? "account" as const : undefined);
-    const currentInterview = options && "interview" in options ? options.interview ?? null : interview;
-    if ((guide === "account" || currentInterview) && isSkip(content)) {
+    const currentInterview = options?.fresh ? null : interview;
+    if ((accountMode || currentInterview) && content && isSkip(content)) {
       stopEntry(content);
       return;
     }
     const history = items.slice(-20).map((item) => ({ role: item.role, content: item.content }));
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, launch: null, chart: null, place: null }]);
-    if (!group) void saveAssistantMessage("user", content).catch(() => undefined);
+    const spokenId = crypto.randomUUID();
+    setItems((current) => [...current, { id: spokenId, role: "user", content: content || "🎤 Áudio enviado", preview: null, chart: null, place: null }]);
+    if (!group && content) void saveAssistantMessage("user", content).catch(() => undefined);
     setLoading(true);
     try {
-      const response = await askAssistant({ mode: "interpret", text: content, history, guide: group ? undefined : guide, interview: currentInterview, household: group });
+      const response = await askAssistant({
+        mode: "interpret",
+        text: content,
+        audio,
+        history,
+        interview: currentInterview,
+        pending: waiting?.preview ?? null,
+        household: group,
+        today: todayISO(),
+        now: new Date().toTimeString().slice(0, 5),
+      });
+      const heard = response.heard?.trim() || null;
+      const spokenAnswer = heard && waiting?.preview ? previewAnswer(heard) : null;
+      if (heard && spokenAnswer && waiting?.preview && (spokenAnswer === "dismiss" || previewReady(waiting.preview))) {
+        setItems((current) => current.filter((item) => item.id !== spokenId));
+        if (spokenAnswer === "dismiss") dismiss(waiting.id, waiting.preview, heard);
+        else await confirm(waiting.id, waiting.preview, heard);
+        return;
+      }
+      const preview = response.preview ?? null;
       if (response.chart) setFocusChart(response.chart);
       setInterview(response.interview ?? null);
-      setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content: response.reply, launch: response.launch ?? null, chart: response.chart ?? null, place: response.place ?? null }]);
-      if (!group) void saveAssistantMessage("assistant", response.reply, { launch: response.launch ?? null, chart: response.chart ?? null, place: response.place ?? null, interview: response.interview ?? null }).catch(() => undefined);
+      setItems((current) => current
+        .map((item) => item.id === spokenId && heard ? { ...item, content: heard } : response.replaces && item.id === waiting?.id ? { ...item, preview: null } : item)
+        .concat({ id: crypto.randomUUID(), role: "assistant", content: response.reply, preview, chart: response.chart ?? null, place: response.place ?? null }));
+      if (!group) {
+        void (async () => {
+          if (heard) await saveAssistantMessage("user", heard);
+          await saveAssistantMessage("assistant", response.reply, { preview, chart: response.chart ?? null, place: response.place ?? null, interview: response.interview ?? null });
+        })().catch(() => undefined);
+      }
     } catch (error) {
       toast(errorMessage(error), "error");
     } finally {
@@ -171,70 +197,40 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  function listen() {
-    if (listening) {
-      recognition.current?.stop();
-      setListening(false);
-      return;
-    }
-    const engine = speechRecognizer();
-    if (!engine) {
-      setNotice("Este navegador não ouve áudio. Escreva a resposta no campo abaixo. O Chrome e o Edge costumam ouvir.");
-      return;
-    }
-    recognition.current = engine;
-    let finalText = "";
-    engine.onresult = (event) => {
-      let spoken = "";
-      for (let index = 0; index < event.results.length; index += 1) spoken += event.results[index]?.[0]?.transcript ?? "";
-      finalText = spoken.trim();
-      setText(finalText);
-    };
-    engine.onerror = () => setNotice("Não consegui usar o microfone. Permita o acesso ou escreva a resposta.");
-    engine.onend = () => {
-      setListening(false);
-      if (finalText) void send(finalText);
-    };
-    setListening(true);
-    setNotice("Estou ouvindo. Fale a resposta e faça uma pausa.");
-    engine.start();
+  const voice = useVoice({
+    onText: setText,
+    onDone: (spoken) => void send(spoken),
+    onAudio: (audio) => void send(undefined, { audio }),
+    onNotice: setNotice,
+  });
+  const listening = voice.listening;
+
+  function editPreview(itemId: string, preview: AssistantPreview) {
+    setItems((current) => current.map((item) => item.id === itemId ? { ...item, preview } : item));
   }
 
-  function answerPreview(item: ChatItem, launch: LaunchConfirmation, content: string, answer: "confirm" | "dismiss" | "edit") {
-    if (answer === "edit" || (answer === "confirm" && !launchReady(launch.draft))) {
-      setNotice("Corrija direto nos campos da prévia e toque em Salvar. Nada foi salvo ainda.");
-      return;
-    }
-    if (answer === "confirm") void confirm(item.id, launch, content);
-    else dismiss(item.id, launch, content);
-  }
-
-  function editPreview(itemId: string, draft: LaunchDraft) {
-    setItems((current) => current.map((item) => item.id === itemId ? { ...item, launch: { kind: "launch", draft } } : item));
-  }
-
-  function closePreview(itemId: string, launch: LaunchConfirmation, said: string | null, reply: string, place: AssistantPlace | null) {
-    const added: ChatItem[] = [{ id: crypto.randomUUID(), role: "assistant", content: reply, launch: null, chart: null, place }];
-    if (said) added.unshift({ id: crypto.randomUUID(), role: "user", content: said, launch: null, chart: null, place: null });
-    setItems((current) => current.map((item) => item.id === itemId ? { ...item, launch: null } : item).concat(added));
-    if (launch.draft.household) return;
+  function closePreview(itemId: string, preview: AssistantPreview, said: string | null, reply: string, place: AssistantPlace | null) {
+    const added: ChatItem[] = [{ id: crypto.randomUUID(), role: "assistant", content: reply, preview: null, chart: null, place }];
+    if (said) added.unshift({ id: crypto.randomUUID(), role: "user", content: said, preview: null, chart: null, place: null });
+    setItems((current) => current.map((item) => item.id === itemId ? { ...item, preview: null } : item).concat(added));
+    if (preview.household) return;
     void (async () => {
       if (said) await saveAssistantMessage("user", said);
       await saveAssistantMessage("assistant", reply, { place });
     })().catch(() => undefined);
   }
 
-  function dismiss(itemId: string, launch: LaunchConfirmation, said: string | null = null) {
+  function dismiss(itemId: string, preview: AssistantPreview, said: string | null = null) {
     setNotice(null);
-    closePreview(itemId, launch, said, "Descartei. Nada foi salvo.", null);
+    closePreview(itemId, preview, said, "Descartei. Nada foi salvo.", null);
   }
 
-  async function confirm(itemId: string, launch: LaunchConfirmation, said: string | null = null) {
+  async function confirm(itemId: string, preview: AssistantPreview, said: string | null = null) {
     setLoading(true);
     setNotice(null);
     try {
-      const response = await askAssistant({ mode: "confirm", kind: launch.kind, draft: launch.draft });
-      closePreview(itemId, launch, said, response.reply, response.place ?? null);
+      const response = await askAssistant({ mode: "confirm", kind: "preview", preview, today: todayISO() });
+      closePreview(itemId, preview, said, response.reply, response.place ?? null);
       await refresh();
     } catch (error) {
       toast(errorMessage(error), "error");
@@ -260,25 +256,30 @@ export function GuideProvider({ children }: { children: ReactNode }) {
             </div>
             <div ref={listRef} className="min-h-64 flex-1 space-y-3 overflow-y-auto px-5 py-4">
               {items.map((item) => (
-                <div key={item.id} className={`${item.launch ? "w-full" : "w-fit max-w-[85%]"} rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === "user" ? "ml-auto bg-accent text-white" : "bg-surface-2"}`}>
+                <div key={item.id} className={`rise ${item.preview ? "w-full" : "w-fit max-w-[85%]"} rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === "user" ? "ml-auto bg-accent text-white" : "bg-surface-2"}`}>
                   <p className="whitespace-pre-line">{item.content}</p>
                   {item.chart ? <AnswerChart title={item.chart.title} kind={item.chart.kind} points={item.chart.points} /> : null}
                   {item.place ? <PlaceLink place={item.place} onGo={() => setOpen(false)} /> : null}
-                  {item.launch ? <LaunchPreview draft={item.launch.draft} disabled={loading} onChange={(draft) => editPreview(item.id, draft)} onConfirm={() => { if (item.launch) void confirm(item.id, item.launch); }} onDismiss={() => { if (item.launch) dismiss(item.id, item.launch); }} /> : null}
+                  {item.preview ? <LaunchPreview preview={item.preview} disabled={loading} onChange={(preview) => editPreview(item.id, preview)} onConfirm={() => { if (item.preview) void confirm(item.id, item.preview); }} onDismiss={() => { if (item.preview) dismiss(item.id, item.preview); }} /> : null}
                 </div>
               ))}
+              {loading ? (
+                <div className="flex w-fit items-center gap-1.5 rounded-2xl bg-surface-2 px-4 py-4" role="status" aria-label="Pensando">
+                  {[0, 1, 2].map((dot) => <span key={dot} className="h-2 w-2 animate-bounce rounded-full bg-accent" style={{ animationDelay: `${dot * 140}ms` }} />)}
+                </div>
+              ) : null}
               {notice ? <p className="rounded-2xl bg-income-soft px-4 py-3 text-sm leading-6 text-income">{notice}</p> : null}
             </div>
             <div className="space-y-3 border-t border-line px-4 py-3 sm:px-5 sm:py-4" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
               <div className="flex flex-wrap gap-2">
                 {(followUps.length ? followUps.map((label) => ({ label, text: label, fresh: false })) : (group ? GROUP_ACTIONS : ACTIONS).map((action) => ({ ...action, fresh: true }))).map((action) => (
-                  <button key={action.label} className="rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs font-medium" disabled={loading} type="button" onClick={() => { if (action.fresh) { setInterview(null); setAccountMode(false); } void send(action.text, action.fresh ? { guide: null, interview: null } : undefined); }}>{action.label}</button>
+                  <button key={action.label} className="rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs font-medium" disabled={loading} type="button" onClick={() => { if (action.fresh) { setInterview(null); setAccountMode(false); } void send(action.text, { fresh: action.fresh }); }}>{action.label}</button>
                 ))}
                 {interview || accountMode ? <button className="rounded-full border border-line px-3 py-1.5 text-xs text-muted" type="button" onClick={() => stopEntry("só isso")}>Cancelar</button> : null}
               </div>
-              <textarea className="w-full rounded-2xl border border-line bg-canvas px-3 py-3 text-sm text-ink outline-none focus:border-accent" rows={2} value={text} placeholder="Exemplo: gastei 80 de mercado hoje" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} />
+              <textarea className="w-full rounded-2xl border border-line bg-canvas px-3 py-3 text-sm text-ink outline-none focus:border-accent" rows={2} value={text} placeholder="Conte do seu jeito: gastei 80 no mercado e 30 de Uber" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} />
               <div className="flex gap-2">
-                <button className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold ${listening ? "bg-expense text-white" : "bg-accent text-white"}`} onClick={listen} type="button">
+                <button className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold ${listening ? "animate-pulse bg-expense text-white" : "bg-accent text-white"}`} onClick={voice.toggle} disabled={loading} type="button">
                   {listening ? <Square size={16} /> : <Mic size={16} />}
                   {listening ? "Parar e enviar" : "Falar"}
                 </button>

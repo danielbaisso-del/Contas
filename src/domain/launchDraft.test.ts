@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { launchConfirmation, launchReady, launchSummary, previewAnswer } from "@/domain/launchDraft";
+import { launchFromState, launchReady, launchSummary, previewAnswer } from "@/domain/launchDraft";
 import { conductSimple } from "@/domain/simpleEntry";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
 function preview(text: string) {
   const state = conductSimple(text, null, "2026-11-11").state;
-  return state ? launchConfirmation(state, false, ID)?.draft ?? null : null;
+  return state ? launchFromState(state, ID) : null;
 }
 
 describe("prévia do lançamento", () => {
@@ -37,7 +37,6 @@ describe("prévia do lançamento", () => {
   it("só confirma com um sim claro", () => {
     for (const text of ["sim", "Sim, pode salvar.", "Pode salvar", "isso mesmo", "tá certo"]) expect(previewAnswer(text)).toBe("confirm");
     for (const text of ["não", "cancela", "deixa pra lá"]) expect(previewAnswer(text)).toBe("dismiss");
-    for (const text of ["muda o valor para 90", "na verdade foi 90", "não, corrige a data"]) expect(previewAnswer(text)).toBe("edit");
-    for (const text of ["sim, mas foi 90", "gastei 50 de padaria hoje", "paguei a troca de óleo 90 hoje", "só isso"]) expect(previewAnswer(text)).toBeNull();
+    for (const text of ["sim, mas foi 90", "na verdade foi 90", "não, corrige a data", "gastei 50 de padaria hoje", "paguei a troca de óleo 90 hoje", "só isso"]) expect(previewAnswer(text)).toBeNull();
   });
 });
