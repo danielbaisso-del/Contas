@@ -50,54 +50,31 @@ export function answerQuery(query: QueryDraft, data: FinanceData, today: string,
         `Já saiu: ${formatBRL(parts.outCents)}.`,
         `Agora: ${formatBRL(parts.balanceCents)}.`,
         "",
-        "O que ainda vai entrar ou sair não muda esse número. A visão geral usa a mesma conta.",
+        "O que ainda vai entrar ou sair não muda esse número.",
       ].join("\n");
     }
     const ledger = ledgerTotals(data.accounts, data.transactions, today);
-    const lines = data.accounts.map((item) => {
-      const parts = balanceParts(item, data.transactions, today);
-      return `${item.name}: lançado em ${formatDateBR(openingOn(item))} com ${formatBRL(parts.initialCents)}, entrou ${formatBRL(parts.inCents)}, saiu ${formatBRL(parts.outCents)}, agora ${formatBRL(parts.balanceCents)}.`;
-    });
     return [
-      "Relatório de saldo",
+      `Você tem ${formatBRL(ledger.balanceCents)} agora.`,
       "",
-      `${formatBRL(ledger.initialCents)} lançado nas contas`,
-      `+ ${formatBRL(ledger.inCents)} que entrou depois`,
-      `− ${formatBRL(ledger.outCents)} que saiu`,
-      `= ${formatBRL(ledger.balanceCents)} agora`,
-      lines.length ? lines.join("\n") : "Ainda não há conta cadastrada.",
-      "",
-      "O que ainda vai entrar ou sair fica fora deste número.",
+      `Começou com ${formatBRL(ledger.initialCents)}, entrou ${formatBRL(ledger.inCents)} e saiu ${formatBRL(ledger.outCents)}.`,
+      ...(data.accounts.length > 1 ? ["", ...data.accounts.map((item) => `• ${item.name}: ${formatBRL(accountBalance(item, data.transactions, today))}`)] : []),
     ].join("\n");
   }
 
   if (metric === "month_overview") {
     const month = query.month && /^\d{4}-\d{2}$/.test(query.month) ? query.month : monthKey(today);
     const dashboard = buildDashboard(data, month, today);
-    const ledger = ledgerTotals(data.accounts, data.transactions, today);
-    const movement = categoryMovement(data, month);
-    const still = movement.pending.reduce((sum, item) => sum + item.totalCents, 0);
+    const stillIn = Math.max(0, dashboard.incomeExpectedCents - dashboard.incomeCents);
     return [
-      `Relatório de ${formatMonthLabel(month)}`,
+      `${formatMonthLabel(month)}`,
       "",
-      `${formatBRL(ledger.initialCents)} lançado nas contas`,
-      `+ ${formatBRL(ledger.inCents)} que entrou depois`,
-      `− ${formatBRL(ledger.outCents)} que saiu`,
-      `= ${formatBRL(ledger.balanceCents)} agora`,
-      ...movement.pending.map((item) => `− ${item.name} ${formatBRL(item.totalCents)} ainda vai sair${item.date ? ` em ${formatDateBR(item.date)}` : ""}`),
-      `= ${formatBRL(ledger.balanceCents - still)} depois do que ainda sai em ${formatMonthLabel(month)}`,
+      `Entrou: ${formatBRL(dashboard.incomeCents)}`,
+      `Saiu: ${formatBRL(dashboard.spendingCents)}`,
+      ...(stillIn ? [`Ainda vai entrar: ${formatBRL(stillIn)}`] : []),
+      ...(dashboard.pendingCents ? [`Ainda falta pagar: ${formatBRL(dashboard.pendingCents)}`] : []),
       "",
-      `Já recebi: ${formatBRL(dashboard.incomeCents)}.`,
-      `Ainda vai entrar neste mês: ${formatBRL(Math.max(0, dashboard.incomeExpectedCents - dashboard.incomeCents))}.`,
-      `Já paguei, com as compras do cartão: ${formatBRL(dashboard.spendingCents)}.`,
-      `Contas em aberto: ${formatBRL(dashboard.pendingCents)}.`,
-      `Faturas ainda não pagas, somando todos os meses: ${formatBRL(dashboard.openInvoicesCents)}.`,
-      `Projeção no fim do mês: ${formatBRL(dashboard.projectedEndCents)}.`,
-      dashboard.committedRatio == null
-        ? "Ainda não há receita neste mês para calcular a renda comprometida."
-        : `Renda comprometida: ${percentLabel(dashboard.committedRatio)}.`,
-      "",
-      "A visão geral mostra estes mesmos números e os gráficos do mês.",
+      `No fim do mês devem ficar ${formatBRL(dashboard.projectedEndCents)}.`,
     ].join("\n");
   }
 
@@ -113,7 +90,7 @@ export function answerQuery(query: QueryDraft, data: FinanceData, today: string,
         `Em ${days} dias, no dia ${formatDateBR(date)}, o saldo projetado é ${formatBRL(projectCash(data, date, today))}.`,
         ...rows,
         "",
-        "A conta junta o saldo de hoje, o que ainda entra e desconta contas e faturas até a data. Transferência entre suas contas não muda o total. A visão geral mostra estes três prazos.",
+        "A conta junta o saldo de hoje, o que ainda entra e desconta contas e faturas até a data. Transferência entre suas contas não muda o total.",
       ].join("\n");
     }
     const month = monthKey(today);
@@ -140,7 +117,7 @@ export function answerQuery(query: QueryDraft, data: FinanceData, today: string,
       open.billCents ? `Contas em aberto: ${formatBRL(open.billCents)}.` : "Não há conta bancária em aberto.",
       open.invoiceCents ? `Faturas de cartão: ${formatBRL(open.invoiceCents)}.` : "Não há fatura em aberto.",
       lines.length ? lines.join("\n") : "",
-      "A tela A pagar e receber lista cada uma. Em uma conta, o botão Paguei tira o valor do saldo.",
+      "Quando pagar uma, me diga: paguei a conta de luz.",
     ].filter(Boolean).join("\n");
   }
 
@@ -151,13 +128,12 @@ export function answerQuery(query: QueryDraft, data: FinanceData, today: string,
       `Ainda vai receber ${formatBRL(open.receiveCents)}.`,
       `Ainda vai pagar ${formatBRL(open.debtCents)}.`,
       incoming.length ? `A receber:\n${incoming.join("\n")}` : "Não há receita pendente.",
-      "O que vai pagar está em Contas a pagar, junto com as faturas.",
     ].join("\n");
   }
 
   if (metric === "cards") {
     const cards = data.cards.filter((card) => !card.archived);
-    if (!cards.length) return "Você ainda não cadastrou cartão. Na tela Cartões dá para colocar o limite, o fechamento e o vencimento.";
+    if (!cards.length) return "Você não tem cartão cadastrado.";
     const lines = cards.map((card) => {
       const used = cardCommittedCents(card.id, data.transactions, data.invoices);
       return `${card.name}: limite ${formatBRL(card.limitCents)}, disponível ${formatBRL(card.limitCents - used)}, fecha dia ${card.closingDay}, vence dia ${card.dueDay}.`;
@@ -181,21 +157,17 @@ export function answerQuery(query: QueryDraft, data: FinanceData, today: string,
       `De ${formatDateBR(start)} até ${formatDateBR(today)}: ${formatBRL(total)}.`,
       `Todos os gastos no mesmo período: ${formatBRL(all)}.`,
       "Entrei com despesas pagas na conta e compras de cartão. O pagamento da fatura não entra de novo.",
-      "",
-      "O relatório completo do período lista todas as categorias, os cartões e as contas. A linha desta categoria fica destacada.",
     ].join("\n");
   }
 
   if (metric === "upcoming") {
     const items = upcomingItems(data, today, 5);
-    if (!items.length) return "Não há contas, receitas ou faturas futuras em aberto.\n\nA tela A pagar e receber mostra o que ainda falta.";
+    if (!items.length) return "Não há contas, receitas ou faturas futuras em aberto.";
     const lines = items.map((item) => `${formatDateBR(item.date)}: ${item.title} (${formatBRL(item.amountCents)})`);
     return [
       "Relatório das próximas contas",
       "",
       ...lines,
-      "",
-      "A tela A pagar e receber abre essa lista, com o botão para marcar como pago ou recebido.",
     ].join("\n");
   }
 
@@ -222,8 +194,6 @@ export function answerQuery(query: QueryDraft, data: FinanceData, today: string,
       first ? `No primeiro mês, o saldo iria de ${formatBRL(first.withoutCents)} para ${formatBRL(first.withCents)}.` : "",
       result.committedRatio == null ? "Cadastre receitas para eu calcular a renda comprometida." : `Renda comprometida: de ${percentLabel(result.committedRatio)} para ${percentLabel(result.ratioAfter)}.`,
       "Isto é só uma simulação. Nada foi lançado.",
-      "",
-      "O simulador abre com este valor, estas parcelas e o resultado já calculado.",
     ].filter(Boolean).join("\n");
   }
 

@@ -28,22 +28,22 @@ export function readHeader(req: NodeRequest, name: string): string {
   return Array.isArray(value) ? value[0] ?? "" : value ?? "";
 }
 
-function jsonRecord(value: string): Record<string, unknown> {
+function jsonRecord(value: string, limit: number): Record<string, unknown> {
   if (!value.trim()) return {};
-  if (value.length > 60_000) throw new HttpError(413, "O pedido está grande demais.");
+  if (value.length > limit) throw new HttpError(413, "O pedido está grande demais.");
   return JSON.parse(value) as Record<string, unknown>;
 }
 
-export async function readJson(req: NodeRequest): Promise<Record<string, unknown>> {
+export async function readJson(req: NodeRequest, limit = 60_000): Promise<Record<string, unknown>> {
   try {
-    if (typeof req.body === "string") return jsonRecord(req.body);
-    if (typeof Buffer !== "undefined" && Buffer.isBuffer(req.body)) return jsonRecord(req.body.toString("utf8"));
+    if (typeof req.body === "string") return jsonRecord(req.body, limit);
+    if (typeof Buffer !== "undefined" && Buffer.isBuffer(req.body)) return jsonRecord(req.body.toString("utf8"), limit);
     if (req.body && typeof req.body === "object" && !Array.isArray(req.body)) return req.body as Record<string, unknown>;
     const chunks: Buffer[] = [];
     for await (const chunk of req as unknown as AsyncIterable<Uint8Array | string>) {
       chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk));
     }
-    return jsonRecord(Buffer.concat(chunks).toString("utf8"));
+    return jsonRecord(Buffer.concat(chunks).toString("utf8"), limit);
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(400, "Não consegui ler o pedido.");

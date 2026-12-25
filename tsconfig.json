@@ -19,5 +19,5 @@
     }
   },
   "include": ["src", "server", "vite.config.ts"],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "server/**/*.test.ts"]
 }
