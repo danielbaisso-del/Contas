@@ -548,9 +548,9 @@ export async function saveAssistantMessage(role: "user" | "assistant", content: 
 
 export async function loadAssistantMessages(): Promise<Array<{ id: string; role: "user" | "assistant"; content: string; payload: unknown }>> {
   await requireUserId();
-  const { data, error } = await supabase.from("assistant_messages").select("*").order("created_at", { ascending: true }).limit(80);
+  const { data, error } = await supabase.from("assistant_messages").select("*").order("created_at", { ascending: false }).limit(80);
   if (error) throw new Error(friendlyDbError(error));
-  return ((data ?? []) as Row[]).map((row) => ({
+  return ((data ?? []) as Row[]).reverse().map((row) => ({
     id: String(row.id),
     role: row.role === "user" ? "user" : "assistant",
     content: String(row.content ?? ""),

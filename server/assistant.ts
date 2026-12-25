@@ -1,6 +1,7 @@
-import { accountDraftSchema, intentSchema, transactionDraftSchema, transferDraftSchema, type AssistantPlace, type AssistantResponse, type InterviewState, type TransactionDraft } from "@/domain/assistant";
+import { accountDraftSchema, intentSchema, launchDraftSchema, transactionDraftSchema, transferDraftSchema, type AssistantPlace, type AssistantResponse, type InterviewState, type LaunchDraft, type TransactionDraft } from "@/domain/assistant";
 import { type GroundLaunch, type UnderstoodDraft } from "@/domain/ground";
 import { explicitDate, inferEntry, readAmountCents, rememberedText } from "@/domain/interview";
+import { launchConfirmation, launchSummary } from "@/domain/launchDraft";
 import { launchItems, plainName } from "@/domain/launches";
 import { conductSimple } from "@/domain/simpleEntry";
 import { resolveAmountCents, suggestCategory } from "@/domain/resolveText";
@@ -310,7 +311,7 @@ function groupLaunchReply(bundle: HouseholdBundle, text: string, today: string):
   return ["Lançamentos deste mês:", "", ...lines, "", `Entrou ${formatBRL(entered)}. Saiu ${formatBRL(left)}.`].join("\n");
 }
 
-async function answerHousehold(token: string, userId: string, email: string, text: string, today: string, res: NodeResponse, data: FinanceData, interview: InterviewState | null, context: string): Promise<void> {
+async function answerHousehold(userId: string, email: string, text: string, today: string, res: NodeResponse, interview: InterviewState | null, context: string): Promise<void> {
   let bundle: HouseholdBundle | null = null;
   try {
     bundle = await householdBundle(userId, email);
@@ -327,20 +328,18 @@ async function answerHousehold(token: string, userId: string, email: string, tex
     return;
   }
   const simple = conductSimple(text, interview, today, interview ? context : "");
-  if (!simple.ready || !simple.state?.amountCents || !simple.state.occurredOn || !simple.state.description || (simple.state.kind !== "income" && simple.state.kind !== "paid")) {
+  const launch = simple.ready && simple.state ? launchConfirmation(simple.state, true, crypto.randomUUID()) : null;
+  if (!launch) {
     const question = simple.question ?? "Diga o nome, o valor e a data.";
     const hint = simple.state ? "" : "\n\nNo grupo, você também pode perguntar o que vocês lançaram ou quem gastou.";
     sendJson(res, 200, { reply: `${question}${hint}`, interview: simple.state, confirmation: null });
     return;
   }
-  const saved = await saveSimple(token, userId, simple.state, data, today);
-  sendJson(res, 200, {
-    reply: bundle ? `${saved.reply} Ele entra no calendário do grupo.` : saved.reply,
-    place: bundle ? { label: "Ver no calendário do grupo", to: `/conjunto?dia=${simple.state.occurredOn}` } : saved.place,
-    interview: null,
-    saved: true,
-    confirmation: null,
-  });
+  sendJson(res, 200, { reply: previewReply(launch.draft), interview: null, confirmation: null, launch });
+}
+
+function previewReply(draft: LaunchDraft): string {
+  return `Entendi: ${launchSummary(draft)}. Confira e toque em Salvar, ou responda sim.`;
 }
 
 function readInterview(value: unknown): InterviewState | null {
@@ -666,42 +665,35 @@ async function walletId(token: string, userId: string, data: FinanceData): Promi
   return String(inserted.data.id);
 }
 
-async function saveSimple(token: string, userId: string, state: InterviewState, data: FinanceData, today: string): Promise<{ reply: string; place: AssistantPlace }> {
-  if ((state.kind !== "income" && state.kind !== "paid") || state.amountCents == null || !state.occurredOn || !state.description) {
-    throw new HttpError(400, "Falta nome, valor ou data.");
-  }
+async function saveLaunch(token: string, userId: string, email: string, body: Record<string, unknown>, data: FinanceData, today: string): Promise<{ reply: string; place: AssistantPlace }> {
+  const parsed = launchDraftSchema.safeParse(body.draft);
+  if (!parsed.success) throw new HttpError(400, "Falta nome, valor ou data.");
+  const draft = parsed.data;
+  const count = draft.installments;
   const accountId = await walletId(token, userId, data);
-  const count = state.installments && state.installments >= 2 ? state.installments : 1;
-  const type = state.kind === "income" ? "income" : "expense";
-  const client = userClient(token);
-  const dates = planBankInstallments({ totalCents: state.amountCents, count, firstDate: state.occurredOn });
-  const rows = dates.map((part) => {
-    const amount = state.perInstallment ? state.amountCents ?? 0 : part.amountCents;
-    const when = part.occurredOn;
-    return {
-      user_id: userId,
-      description: count > 1 ? `${state.description} (${part.number}/${count})` : state.description,
-      amount_cents: amount,
-      type,
-      account_id: accountId,
-      occurred_on: when,
-      due_on: when,
-      status: when > today ? "planned" : type === "income" ? "received" : "paid",
-      installment_group_id: count > 1 ? undefined : null,
-      installment_number: count > 1 ? part.number : null,
-      installment_total: count > 1 ? count : null,
-    };
-  });
   const groupId = count > 1 ? crypto.randomUUID() : null;
-  const { error } = await client.from("transactions").insert(rows.map((row) => ({ ...row, installment_group_id: groupId })));
-  if (error) throw new HttpError(400, "Não consegui salvar o lançamento.");
-  const label = type === "income" ? "recebimento" : "gasto";
-  const total = state.perInstallment ? state.amountCents * count : state.amountCents;
-  const each = state.perInstallment ? state.amountCents : dates[0]?.amountCents ?? state.amountCents;
-  const reply = count > 1
-    ? `Lancei o ${label} ${state.description} em ${count} parcelas de ${formatBRL(each)}, somando ${formatBRL(total)}, a partir de ${formatDateBR(state.occurredOn)}.`
-    : `Lancei o ${label} ${state.description} de ${formatBRL(state.amountCents)} em ${formatDateBR(state.occurredOn)}.`;
-  return { reply, place: { label: "Ver no calendário", to: `/?dia=${state.occurredOn}` } };
+  const rows = planBankInstallments({ totalCents: draft.amount_cents, count, firstDate: draft.occurred_on }).map((part) => ({
+    user_id: userId,
+    description: count > 1 ? `${draft.description} (${part.number}/${count})` : draft.description,
+    amount_cents: part.amountCents,
+    type: draft.type,
+    account_id: accountId,
+    occurred_on: part.occurredOn,
+    due_on: part.dueOn,
+    status: part.occurredOn > today ? "planned" : draft.type === "income" ? "received" : "paid",
+    installment_group_id: groupId,
+    installment_number: count > 1 ? part.number : null,
+    installment_total: count > 1 ? count : null,
+    // O índice único de external_id impede gravar duas vezes a mesma prévia.
+    external_id: `chat:${draft.request_id}:${part.number}`,
+  }));
+  const { error } = await userClient(token).from("transactions").insert(rows);
+  if (error && error.code !== "23505") throw new HttpError(400, "Não consegui salvar o lançamento.");
+  const reply = error ? "Esse lançamento já estava salvo. Não gravei de novo." : `Salvei o ${launchSummary(draft)}.`;
+  const inGroup = draft.household && await householdBundle(userId, email).then(Boolean, () => false);
+  return inGroup
+    ? { reply: error ? reply : `${reply} Ele entra no calendário do grupo.`, place: { label: "Ver no calendário do grupo", to: `/conjunto?dia=${draft.occurred_on}` } }
+    : { reply, place: { label: "Ver no calendário", to: `/?dia=${draft.occurred_on}` } };
 }
 
 export async function handleAssistant(req: NodeRequest, res: NodeResponse): Promise<void> {
@@ -711,7 +703,9 @@ export async function handleAssistant(req: NodeRequest, res: NodeResponse): Prom
     const body = await readJson(req);
     const data = await loadData(user.token);
     if (body.mode === "confirm") {
-      const saved = await confirmDraft(user.token, body, data);
+      const saved = body.kind === "launch"
+        ? await saveLaunch(user.token, user.id, user.email, body, data, todayISO())
+        : await confirmDraft(user.token, body, data);
       sendJson(res, 200, { reply: saved.reply, place: saved.place, confirmation: null });
       return;
     }
@@ -720,19 +714,18 @@ export async function handleAssistant(req: NodeRequest, res: NodeResponse): Prom
     if (text.length > 2000) throw new HttpError(400, "A mensagem pode ter no máximo 2000 caracteres.");
     const today = todayISO();
     if (body.household === true) {
-      await answerHousehold(user.token, user.id, user.email, text, today, res, data, readInterview(body.interview), rememberedText(body.history));
+      await answerHousehold(user.id, user.email, text, today, res, readInterview(body.interview), rememberedText(body.history));
       return;
     }
     const interview = readInterview(body.interview);
     const context = rememberedText(body.history);
     const simple = conductSimple(text, interview, today, interview ? context : "");
-    if (!simple.ready || !simple.state?.amountCents || !simple.state.occurredOn || !simple.state.description || (simple.state.kind !== "income" && simple.state.kind !== "paid")) {
+    const launch = simple.ready && simple.state ? launchConfirmation(simple.state, false, crypto.randomUUID()) : null;
+    if (!launch) {
       sendJson(res, 200, { reply: simple.question ?? "Diga o nome, o valor e a data.", interview: simple.state, confirmation: null });
       return;
     }
-    const saved = await saveSimple(user.token, user.id, simple.state, data, today);
-    sendJson(res, 200, { reply: saved.reply, place: saved.place, interview: null, saved: true, confirmation: null });
-    return;
+    sendJson(res, 200, { reply: previewReply(launch.draft), interview: null, confirmation: null, launch });
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 400;
     const message = error instanceof Error ? error.message : "Não consegui concluir o pedido.";

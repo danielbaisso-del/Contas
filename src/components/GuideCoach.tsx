@@ -1,12 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { Mic, Sparkles, Square, X } from "lucide-react";
-import { ConfirmationCard } from "@/pages/AssistantPage";
 import { AnswerChart } from "@/components/Charts";
+import { LaunchPreview } from "@/components/LaunchPreview";
 import { PlaceLink } from "@/components/PlaceLink";
 import { useFinance } from "@/context/FinanceContext";
 import { useToast } from "@/context/ToastContext";
-import type { AssistantChart, AssistantPlace, AssistantResponse, Confirmation, InterviewState } from "@/domain/assistant";
+import type { AssistantChart, AssistantPlace, InterviewState, LaunchConfirmation, LaunchDraft } from "@/domain/assistant";
+import { launchReady, previewAnswer } from "@/domain/launchDraft";
 import { simpleChips } from "@/domain/simpleEntry";
 import { isSkip } from "@/domain/guide";
 import { errorMessage } from "@/lib/utils";
@@ -18,7 +19,7 @@ interface ChatItem {
   id: string;
   role: "user" | "assistant";
   content: string;
-  confirmation: Confirmation | null;
+  launch: LaunchConfirmation | null;
   chart: AssistantChart | null;
   place: AssistantPlace | null;
 }
@@ -100,13 +101,14 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     let cancel = false;
     void loadAssistantMessages().then((messages) => {
       if (cancel || !messages.length) return;
-      const restored = messages.map((message) => {
-        const payload = message.payload && typeof message.payload === "object" ? message.payload as { confirmation?: Confirmation | null; chart?: AssistantChart | null; place?: AssistantPlace | null; interview?: InterviewState | null } : {};
+      const restored = messages.map((message, index) => {
+        const payload = message.payload && typeof message.payload === "object" ? message.payload as { launch?: LaunchConfirmation | null; chart?: AssistantChart | null; place?: AssistantPlace | null; interview?: InterviewState | null } : {};
         return {
           id: message.id,
           role: message.role,
           content: message.content,
-          confirmation: payload.confirmation ?? null,
+          // Só a última mensagem pode ter uma prévia ainda sem resposta.
+          launch: index === messages.length - 1 ? payload.launch ?? null : null,
           chart: payload.chart ?? null,
           place: payload.place ?? null,
         };
@@ -118,18 +120,18 @@ export function GuideProvider({ children }: { children: ReactNode }) {
 
   function openGuide() {
     const welcome = group ? GROUP_WELCOME : WELCOME;
-    setItems((current) => current.length ? current : [{ id: crypto.randomUUID(), role: "assistant", content: welcome, confirmation: null, chart: null, place: null }]);
+    setItems((current) => current.length ? current : [{ id: crypto.randomUUID(), role: "assistant", content: welcome, launch: null, chart: null, place: null }]);
     setOpen(true);
   }
 
   function say(content: string) {
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content, confirmation: null, chart: null, place: null }]);
+    setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content, launch: null, chart: null, place: null }]);
   }
 
   function stopEntry(content: string) {
     setInterview(null);
     setAccountMode(false);
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, confirmation: null, chart: null, place: null }]);
+    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, launch: null, chart: null, place: null }]);
     say(group ? "Parei esse lançamento. Diga o nome, o valor e a data, ou pergunte o que vocês lançaram." : "Parei esse lançamento. Diga o nome, o valor e a data.");
   }
 
@@ -138,6 +140,14 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     if (!content || loading) return;
     setText("");
     setNotice(null);
+    const waiting = items[items.length - 1];
+    if (waiting?.launch) {
+      const answer = previewAnswer(content);
+      if (answer) {
+        answerPreview(waiting, waiting.launch, content, answer);
+        return;
+      }
+    }
     const guide = options?.guide === null ? undefined : options?.guide ?? (accountMode ? "account" as const : undefined);
     const currentInterview = options && "interview" in options ? options.interview ?? null : interview;
     if ((guide === "account" || currentInterview) && isSkip(content)) {
@@ -145,16 +155,15 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       return;
     }
     const history = items.slice(-20).map((item) => ({ role: item.role, content: item.content }));
-    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, confirmation: null, chart: null, place: null }]);
+    setItems((current) => [...current, { id: crypto.randomUUID(), role: "user", content, launch: null, chart: null, place: null }]);
     if (!group) void saveAssistantMessage("user", content).catch(() => undefined);
     setLoading(true);
     try {
       const response = await askAssistant({ mode: "interpret", text: content, history, guide: group ? undefined : guide, interview: currentInterview, household: group });
       if (response.chart) setFocusChart(response.chart);
       setInterview(response.interview ?? null);
-      if (response.saved) await refresh();
-      setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content: response.reply, confirmation: response.confirmation, chart: response.chart ?? null, place: response.place ?? null }]);
-      if (!group) void saveAssistantMessage("assistant", response.reply, { confirmation: response.confirmation, chart: response.chart ?? null, place: response.place ?? null, interview: response.interview ?? null }).catch(() => undefined);
+      setItems((current) => [...current, { id: crypto.randomUUID(), role: "assistant", content: response.reply, launch: response.launch ?? null, chart: response.chart ?? null, place: response.place ?? null }]);
+      if (!group) void saveAssistantMessage("assistant", response.reply, { launch: response.launch ?? null, chart: response.chart ?? null, place: response.place ?? null, interview: response.interview ?? null }).catch(() => undefined);
     } catch (error) {
       toast(errorMessage(error), "error");
     } finally {
@@ -191,15 +200,42 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     engine.start();
   }
 
-  async function confirm(itemId: string, confirmation: Confirmation) {
+  function answerPreview(item: ChatItem, launch: LaunchConfirmation, content: string, answer: "confirm" | "dismiss" | "edit") {
+    if (answer === "edit" || (answer === "confirm" && !launchReady(launch.draft))) {
+      setNotice("Corrija direto nos campos da prévia e toque em Salvar. Nada foi salvo ainda.");
+      return;
+    }
+    if (answer === "confirm") void confirm(item.id, launch, content);
+    else dismiss(item.id, launch, content);
+  }
+
+  function editPreview(itemId: string, draft: LaunchDraft) {
+    setItems((current) => current.map((item) => item.id === itemId ? { ...item, launch: { kind: "launch", draft } } : item));
+  }
+
+  function closePreview(itemId: string, launch: LaunchConfirmation, said: string | null, reply: string, place: AssistantPlace | null) {
+    const added: ChatItem[] = [{ id: crypto.randomUUID(), role: "assistant", content: reply, launch: null, chart: null, place }];
+    if (said) added.unshift({ id: crypto.randomUUID(), role: "user", content: said, launch: null, chart: null, place: null });
+    setItems((current) => current.map((item) => item.id === itemId ? { ...item, launch: null } : item).concat(added));
+    if (launch.draft.household) return;
+    void (async () => {
+      if (said) await saveAssistantMessage("user", said);
+      await saveAssistantMessage("assistant", reply, { place });
+    })().catch(() => undefined);
+  }
+
+  function dismiss(itemId: string, launch: LaunchConfirmation, said: string | null = null) {
+    setNotice(null);
+    closePreview(itemId, launch, said, "Descartei. Nada foi salvo.", null);
+  }
+
+  async function confirm(itemId: string, launch: LaunchConfirmation, said: string | null = null) {
     setLoading(true);
+    setNotice(null);
     try {
-      const response: AssistantResponse = await askAssistant({ mode: "confirm", kind: confirmation.kind, draft: confirmation.draft });
-      setItems((current) => current.map((item) => item.id === itemId ? { ...item, confirmation: null } : item).concat({ id: crypto.randomUUID(), role: "assistant", content: response.reply, confirmation: null, chart: null, place: response.place ?? null }));
+      const response = await askAssistant({ mode: "confirm", kind: launch.kind, draft: launch.draft });
+      closePreview(itemId, launch, said, response.reply, response.place ?? null);
       await refresh();
-      setInterview(null);
-      setAccountMode(false);
-      setNotice("Salvo. O número já entra na visão geral.");
     } catch (error) {
       toast(errorMessage(error), "error");
     } finally {
@@ -224,11 +260,11 @@ export function GuideProvider({ children }: { children: ReactNode }) {
             </div>
             <div ref={listRef} className="min-h-64 flex-1 space-y-3 overflow-y-auto px-5 py-4">
               {items.map((item) => (
-                <div key={item.id} className={`w-fit max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === "user" ? "ml-auto bg-accent text-white" : "bg-surface-2"}`}>
+                <div key={item.id} className={`${item.launch ? "w-full" : "w-fit max-w-[85%]"} rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === "user" ? "ml-auto bg-accent text-white" : "bg-surface-2"}`}>
                   <p className="whitespace-pre-line">{item.content}</p>
                   {item.chart ? <AnswerChart title={item.chart.title} kind={item.chart.kind} points={item.chart.points} /> : null}
                   {item.place ? <PlaceLink place={item.place} onGo={() => setOpen(false)} /> : null}
-                  {item.confirmation ? <ConfirmationCard confirmation={item.confirmation} disabled={loading} confirmLabel="Pode salvar" onDismiss={() => setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, confirmation: null } : entry))} onConfirm={(next) => void confirm(item.id, next)} /> : null}
+                  {item.launch ? <LaunchPreview draft={item.launch.draft} disabled={loading} onChange={(draft) => editPreview(item.id, draft)} onConfirm={() => { if (item.launch) void confirm(item.id, item.launch); }} onDismiss={() => { if (item.launch) dismiss(item.id, item.launch); }} /> : null}
                 </div>
               ))}
               {notice ? <p className="rounded-2xl bg-income-soft px-4 py-3 text-sm leading-6 text-income">{notice}</p> : null}

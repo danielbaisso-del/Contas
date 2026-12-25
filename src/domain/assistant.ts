@@ -33,6 +33,16 @@ export const transferDraftSchema = z.object({
   to_account_id: z.string().uuid(),
 });
 
+export const launchDraftSchema = z.object({
+  request_id: z.string().uuid(),
+  description: z.string().trim().min(2).max(80),
+  amount_cents: z.number().int().positive().max(100_000_000_00),
+  type: z.enum(["income", "expense"]),
+  occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  installments: z.number().int().min(1).max(48),
+  household: z.boolean(),
+});
+
 export const intentSchema = z.object({
   action: z.enum(["chat", "clarify", "create_transaction", "create_transfer", "query"]),
   message: z.string().optional().nullable(),
@@ -84,12 +94,18 @@ export const intentSchema = z.object({
 export type TransactionDraft = z.infer<typeof transactionDraftSchema>;
 export type TransferDraft = z.infer<typeof transferDraftSchema>;
 export type AccountDraft = z.infer<typeof accountDraftSchema>;
+export type LaunchDraft = z.infer<typeof launchDraftSchema>;
 export type Intent = z.infer<typeof intentSchema>;
 
 export type Confirmation =
   | { kind: "transaction" | "card_purchase" | "bank_installments"; title: string; lines: string[]; draft: TransactionDraft }
   | { kind: "transfer"; title: string; lines: string[]; draft: TransferDraft }
   | { kind: "account"; title: string; lines: string[]; draft: AccountDraft };
+
+export interface LaunchConfirmation {
+  kind: "launch";
+  draft: LaunchDraft;
+}
 
 export interface AssistantChart {
   title: string;
@@ -121,5 +137,5 @@ export interface AssistantResponse {
   chart?: AssistantChart | null;
   place?: AssistantPlace | null;
   interview?: InterviewState | null;
-  saved?: boolean;
+  launch?: LaunchConfirmation | null;
 }
