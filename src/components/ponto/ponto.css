@@ -1,0 +1,48 @@
+@keyframes ponto-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+@keyframes ponto-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes ponto-steam {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(6deg) translateY(-2px); }
+}
+
+@keyframes ponto-fall {
+  from { opacity: 1; transform: translateY(-20px) rotate(0); }
+  to { opacity: 0; transform: translateY(260px) rotate(540deg); }
+}
+
+.ponto-pop { animation: ponto-pop 0.45s ease both; }
+.ponto-in { animation: ponto-in 0.35s ease both; }
+.ponto-steam { animation: ponto-steam 2.4s ease-in-out infinite; }
+.ponto-ring { transition: stroke-dashoffset 0.9s ease; }
+.ponto-bar { transition: width 0.7s ease; }
+.ponto-press { transition: transform 0.15s ease; }
+.ponto-press:active { transform: scale(0.97); }
+
+.ponto-confetti {
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  pointer-events: none;
+  animation: ponto-fall 1.8s ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ponto-pop,
+  .ponto-in,
+  .ponto-steam { animation: none; }
+  .ponto-ring,
+  .ponto-bar,
+  .ponto-press { transition: none; }
+  .ponto-confetti { display: none; }
+}
