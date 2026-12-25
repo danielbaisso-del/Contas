@@ -5,16 +5,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError, sendJson, type NodeRequest, type NodeResponse } from "./http";
 import { adminClient, requireUser } from "./supabase";
 
-function adminEmails(): string[] {
-  return (process.env.ADMIN_EMAIL ?? "")
+// O painel é liberado pelo ID do usuário, nunca pelo e-mail. Com "Confirm email"
+// desligado, o Supabase aceita qualquer e-mail no cadastro e já o marca como
+// confirmado, então o e-mail não prova quem é a pessoa.
+function adminIds(): string[] {
+  return (process.env.ADMIN_USER_ID ?? "")
     .split(",")
-    .map((email) => email.trim().toLowerCase())
+    .map((id) => id.trim().toLowerCase())
     .filter(Boolean);
 }
 
-export function isAdminEmail(email: string): boolean {
-  const allow = adminEmails();
-  return allow.length > 0 && allow.includes(email.trim().toLowerCase());
+export function isAdminUser(userId: string): boolean {
+  const id = userId.trim().toLowerCase();
+  return id !== "" && adminIds().includes(id);
 }
 
 async function fetchAll(admin: SupabaseClient, table: string): Promise<Record<string, unknown>[]> {
@@ -47,10 +50,10 @@ export async function handleAdmin(req: NodeRequest, res: NodeResponse): Promise<
   try {
     if (req.method !== "GET") throw new HttpError(405, "Use GET.");
     const user = await requireUser(req);
-    if (!adminEmails().length) {
-      throw new HttpError(503, "Defina ADMIN_EMAIL no servidor com o e-mail que você usa para entrar.");
+    if (!adminIds().length) {
+      throw new HttpError(503, "Falta definir ADMIN_USER_ID no servidor. Copie o seu User UID no Supabase, em Authentication, Users. ADMIN_EMAIL não libera mais este painel.");
     }
-    if (!isAdminEmail(user.email)) throw new HttpError(403, "Esta área mostra os dados só para o administrador.");
+    if (!isAdminUser(user.id)) throw new HttpError(403, "Esta área mostra os dados só para o administrador.");
     const probe = new URL(req.url ?? "/", "http://localhost").searchParams.get("probe") === "1";
     if (probe) {
       sendJson(res, 200, { admin: true });
