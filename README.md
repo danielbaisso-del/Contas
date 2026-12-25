@@ -116,3 +116,14 @@ npm run build    # verificação TypeScript e build
 ## 9. Se o build local for bloqueado
 
 Alguns Windows impedem o arquivo nativo do Rollup. O `postinstall` detecta isso e passa a usar a versão WebAssembly, só nesta máquina. Na Vercel o build nativo continua normal.
+
+## 10. Aba Ponto
+
+Registra entrada, descanso, volta e saída do serviço, folgas e fotos do papel de ponto.
+
+Antes de usar, abra o **SQL Editor** do Supabase, cole todo o conteúdo de `supabase/migrations/003_ponto.sql` e execute. Ele cria as tabelas e a pasta privada das fotos, e não altera os lançamentos.
+
+- Os horários e as fotos são privados: cada pessoa só vê os próprios, mesmo quem participa da aba **Juntos**.
+- As fotos são reduzidas no celular antes do envio e ficam no **Storage** do Supabase. O banco guarda a que dia cada uma pertence.
+- Mudar a jornada não altera os dias antigos, a menos que você marque essa opção.
+- O saldo é uma conta para conferência. Regras da sua convenção coletiva podem ser diferentes.

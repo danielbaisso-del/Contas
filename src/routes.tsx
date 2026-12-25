@@ -8,6 +8,7 @@ import { CalculatorPage } from "@/pages/CalculatorPage";
 import { HomePage } from "@/pages/HomePage";
 import { HouseholdPage } from "@/pages/HouseholdPage";
 import { PeriodChartPage } from "@/pages/PeriodChartPage";
+import { PontoPage } from "@/pages/PontoPage";
 import type { ReactNode } from "react";
 
 function Private({ children }: { children: ReactNode }) {
@@ -33,6 +34,7 @@ export function AppRoutes() {
       <Route path="/redefinir-senha" element={<ResetPasswordPage />} />
       <Route element={<Private><FinanceProvider><AppLayout /></FinanceProvider></Private>}>
         <Route index element={<HomePage />} />
+        <Route path="ponto" element={<PontoPage />} />
         <Route path="conjunto" element={<HouseholdPage />} />
         <Route path="grafico" element={<PeriodChartPage />} />
         <Route path="calculadora" element={<CalculatorPage />} />
