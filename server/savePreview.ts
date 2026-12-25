@@ -74,8 +74,19 @@ async function saveLaunches(client: Client, launches: LaunchDraft[], userId: str
 
 async function saveWork(client: Client, days: WorkDraft[], userId: string): Promise<void> {
   for (const day of days) {
-    const said = Object.fromEntries(Object.entries(day).filter(([, value]) => value != null));
-    const { error } = await client.from("work_days").upsert({ user_id: userId, ...said }, { onConflict: "user_id,work_on" });
+    const { kind, ...times } = day;
+    const said = Object.fromEntries(Object.entries(times).filter(([, value]) => value != null));
+    const punched = Boolean(day.clock_in || day.break_start || day.break_end || day.clock_out);
+    // Com horário, o próprio horário já diz que a pessoa trabalhou.
+    const type = kind && !(kind === "work" && punched) ? { kind } : {};
+    const row = { user_id: userId, ...said, ...type };
+    const save = (value: Record<string, unknown>) => client.from("work_days").upsert(value, { onConflict: "user_id,work_on" });
+    let { error } = await save("kind" in type ? { ...row, worked: kind === "work" } : row);
+    if (error && /\bworked\b/.test(error.message)) {
+      // A coluna worked vem na migration 004. Folga funciona sem ela; "trabalhei" sem horário, não.
+      if (kind === "work") throw new HttpError(400, "Para marcar o dia sem horário, execute a migration 004 do ponto no Supabase. Ou me diga a hora de entrada e a de saída.");
+      ({ error } = await save(row));
+    }
     if (error && /relation|schema cache/i.test(error.message)) throw new HttpError(400, "O ponto ainda não está no banco. Execute a migration do ponto no Supabase e tente de novo.");
     if (error) throw new HttpError(400, "Não consegui salvar o ponto.");
   }

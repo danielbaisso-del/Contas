@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_WORK_SETTINGS as settings, activeWorkDate, blankDay, formatBalance, formatDuration, monthCsv, nextPunch, predictedExit, shortBreak, summarizeDay, summarizeMonth, timesProblem, type WorkDay } from "./workday";
+import { DEFAULT_WORK_SETTINGS as settings, activeWorkDate, blankDay, formatBalance, formatDuration, monthCsv, nextPunch, predictedExit, shortBreak, summarizePay, summarizeWeek, weeksOfMonth, summarizeDay, summarizeMonth, timesProblem, type WorkDay } from "./workday";
 
 const monday = "2026-12-21";
 
@@ -7,18 +7,18 @@ function day(patch: Partial<WorkDay>, workOn = monday): WorkDay {
   return { ...blankDay(workOn, settings), ...patch };
 }
 
-const full = { clockIn: "08:00", breakStart: "12:00", breakEnd: "13:00", clockOut: "17:00" };
+const full = { clockIn: "08:00", breakStart: "12:00", breakEnd: "13:00", clockOut: "17:24" };
 const map = (...days: WorkDay[]) => new Map(days.map((item) => [item.workOn, item]));
 
 describe("cálculo do dia", () => {
   it("desconta o descanso e fecha a jornada", () => {
-    expect(summarizeDay(day(full), settings)).toEqual({ status: "done", workedMinutes: 480, breakMinutes: 60, expectedMinutes: 480, balanceMinutes: 0 });
+    expect(summarizeDay(day(full), settings)).toEqual({ status: "done", workedMinutes: 504, breakMinutes: 60, expectedMinutes: 504, balanceMinutes: 0 });
   });
 
   it("ignora diferença até a tolerância e conta tudo quando passa dela", () => {
-    expect(summarizeDay(day({ ...full, clockOut: "17:10" }), settings).balanceMinutes).toBe(0);
-    expect(summarizeDay(day({ ...full, clockOut: "17:11" }), settings).balanceMinutes).toBe(11);
-    expect(summarizeDay(day({ ...full, clockOut: "16:30" }), settings).balanceMinutes).toBe(-30);
+    expect(summarizeDay(day({ ...full, clockOut: "17:34" }), settings).balanceMinutes).toBe(0);
+    expect(summarizeDay(day({ ...full, clockOut: "17:35" }), settings).balanceMinutes).toBe(11);
+    expect(summarizeDay(day({ ...full, clockOut: "16:54" }), settings).balanceMinutes).toBe(-30);
   });
 
   it("aceita turno que passa da meia-noite", () => {
@@ -33,8 +33,13 @@ describe("cálculo do dia", () => {
     expect(timesProblem({ ...full, breakEnd: null })).toMatch(/voltou/);
   });
 
-  it("conta tudo como extra quando trabalha na folga", () => {
-    expect(summarizeDay(day({ ...full, kind: "holiday" }), settings).balanceMinutes).toBe(480);
+  it("conta tudo como extra no feriado, mas não na folga, que já paga pela semana", () => {
+    expect(summarizeDay(day({ ...full, kind: "holiday" }), settings).balanceMinutes).toBe(504);
+    expect(summarizeDay(day({ ...full, kind: "off" }), settings).balanceMinutes).toBe(0);
+  });
+
+  it("usa a mesma jornada no fim de semana", () => {
+    expect(summarizeDay(day(full, "2026-12-27"), settings).balanceMinutes).toBe(0);
   });
 
   it("acompanha o dia em andamento", () => {
@@ -44,8 +49,8 @@ describe("cálculo do dia", () => {
   });
 
   it("prevê a saída com o descanso combinado e depois com o real", () => {
-    expect(predictedExit(day({ clockIn: "08:10" }), settings)).toBe("17:10");
-    expect(predictedExit(day({ clockIn: "08:10", breakStart: "12:00", breakEnd: "13:30" }), settings)).toBe("17:40");
+    expect(predictedExit(day({ clockIn: "08:10" }), settings)).toBe("17:34");
+    expect(predictedExit(day({ clockIn: "08:10", breakStart: "12:00", breakEnd: "13:30" }), settings)).toBe("18:04");
   });
 
   it("avisa descanso menor que o mínimo", () => {
@@ -71,10 +76,10 @@ describe("sequência das batidas", () => {
 });
 
 describe("mês", () => {
-  it("soma extras, faltas, folgas e pendências sem cobrar antes do primeiro registro", () => {
-    const days = map(day({ ...full, clockOut: "18:00" }), day({ ...full, clockOut: "16:30" }, "2026-12-22"), day({ kind: "off" }, "2026-12-23"), day({ clockIn: "08:00" }, "2026-12-24"));
-    expect(summarizeMonth("2026-12", days, settings, "2026-12-26")).toEqual({
-      workedMinutes: 990, extraMinutes: 60, missingMinutes: 30, balanceMinutes: 30, workedDays: 2, daysOff: 1, pending: ["2026-12-24", "2026-12-25"],
+  it("soma extras e folgas, e não cobra dia sem marcação", () => {
+    const days = map(day({ ...full, clockOut: "18:24" }), day({ ...full, clockOut: "16:54" }, "2026-12-22"), day({ kind: "off" }, "2026-12-23"), day({ clockIn: "08:00" }, "2026-12-24"), day({ worked: true }, "2026-12-26"));
+    expect(summarizeMonth("2026-12", days, settings, "2026-12-31")).toEqual({
+      workedMinutes: 1038, extraMinutes: 60, missingMinutes: 30, balanceMinutes: 30, workedDays: 4, daysOff: 1, otherDays: 0, unfinished: ["2026-12-24"],
     });
   });
 
@@ -88,4 +93,44 @@ it("escreve durações como se fala", () => {
   expect(formatDuration(465)).toBe("7h45");
   expect(formatDuration(480)).toBe("8h");
   expect(formatBalance(-5)).toBe("−5min");
+});
+
+describe("escala 5x2", () => {
+  // Cada letra é um dia, de segunda a domingo: T trabalhou, F folgou, A atestado, ponto sem marcação.
+  const week = (pattern: string, monday = "2026-12-14") => map(...[...pattern].flatMap((letter, index) => {
+    const date = `${monday.slice(0, 8)}${String(Number(monday.slice(8)) + index).padStart(2, "0")}`;
+    return letter === "." ? [] : [day(letter === "T" ? { worked: true } : { kind: letter === "F" ? "off" : "sick" }, date)];
+  }));
+  const result = (pattern: string, today = "2026-12-31") => summarizeWeek("2026-12-14", week(pattern), today);
+
+  it("soma 120 por folga perdida e nada com duas folgas ou mais", () => {
+    expect(result("TTTTTFF")).toMatchObject({ status: "closed", bonusCents: 0 });
+    expect(result("TTFTTTT")).toMatchObject({ status: "closed", off: 1, bonusCents: 12000 });
+    expect(result("TTTTTTT")).toMatchObject({ status: "closed", off: 0, bonusCents: 24000 });
+    expect(result("TTTFFFF").bonusCents).toBe(0);
+    expect(result("TTTTTFA").bonusCents).toBe(0);
+  });
+
+  it("não dá valor certo para semana com dia sem marcar ou em andamento", () => {
+    expect(result("..F....")).toMatchObject({ status: "pending", bonusCents: 0, unmarked: ["2026-12-14", "2026-12-15", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"] });
+    expect(result("TTTTTT.", "2026-12-19")).toMatchObject({ status: "running", unmarked: [], bonusCents: 12000 });
+    expect(result("TTTTTTT", "2026-12-20").status).toBe("closed");
+    expect(result("TTTTTTT", "2026-12-18").bonusCents).toBe(0);
+  });
+
+  it("conta como trabalho a folga em que a pessoa bateu o ponto", () => {
+    const days = week("TTTTTFF");
+    days.set("2026-12-19", day({ ...full, kind: "off" }, "2026-12-19"));
+    expect(summarizeWeek("2026-12-14", days, "2026-12-31")).toMatchObject({ worked: 6, off: 1, bonusCents: 12000 });
+  });
+
+  it("põe cada semana no mês em que ela termina", () => {
+    expect(weeksOfMonth("2026-12")).toEqual(["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"]);
+    expect(weeksOfMonth("2027-01")[0]).toBe("2026-12-28");
+  });
+
+  it("separa o que está certo, o ajuste e o que falta confirmar", () => {
+    const days = new Map([...week("TTTTTTT"), ...week("TTTTTT.", "2026-12-21")]);
+    expect(summarizePay("2026-12", days, -4000, "2026-12-26")).toMatchObject({ calculatedCents: 24000, adjustmentCents: -4000, totalCents: 20000, toConfirmCents: 12000 });
+  });
 });

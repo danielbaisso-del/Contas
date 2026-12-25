@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { KINDS, OFF_KINDS, WEEKDAYS } from "@/components/ponto/labels";
 import type { WorkState } from "@/components/ponto/useWork";
+import { useMarks } from "@/components/ponto/useMarks";
 import { Button, Field, Input } from "@/components/ui";
 import { useToast } from "@/context/ToastContext";
-import type { WorkDay, WorkKind } from "@/domain/workday";
+import { dayMark, type DayMark, type WorkDay, type WorkKind } from "@/domain/workday";
 import { addDays, formatDateBR, parseISODate } from "@/lib/dates";
-import { cx, errorMessage } from "@/lib/utils";
-import { saveTimeOff } from "@/services/workdays";
+import { cx } from "@/lib/utils";
 
 const MAX_DAYS = 366;
 
@@ -28,29 +28,21 @@ export function TimeOffPanel({ today, work, onEdit }: { today: string; work: Wor
   const [kind, setKind] = useState<WorkKind>("off");
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
-  const [saving, setSaving] = useState(false);
+  const { mark, saving } = useMarks(work, today);
   const [removing, setRemoving] = useState<string | null>(null);
   const year = today.slice(0, 4);
-  const off = [...work.days.values()].filter((day) => day.kind !== "work");
+  const off = [...work.days.values()].filter((day) => dayMark(day) !== "worked" && dayMark(day) !== null);
   const groups = group(off);
   const next = groups.filter((item) => item.end >= today);
   const past = groups.filter((item) => item.end < today).reverse();
 
-  async function apply(from: string, to: string, value: WorkKind, message: string) {
+  async function apply(from: string, to: string, value: DayMark | null, message: string) {
     const dates: string[] = [];
     for (let date = from; date <= to && dates.length <= MAX_DAYS; date = addDays(date, 1)) dates.push(date);
     if (!from || !to || !dates.length) return toast("A data final precisa ser igual ou depois da inicial.", "error");
     if (dates.length > MAX_DAYS) return toast("Marque no máximo um ano por vez.", "error");
-    setSaving(true);
-    try {
-      work.putDays(await saveTimeOff(dates, value));
-      toast(message);
-    } catch (error) {
-      toast(errorMessage(error), "error");
-    } finally {
-      setRemoving(null);
-      setSaving(false);
-    }
+    await mark(dates, value, message);
+    setRemoving(null);
   }
 
   const row = (item: (typeof groups)[number]) => {
@@ -62,7 +54,7 @@ export function TimeOffPanel({ today, work, onEdit }: { today: string; work: Wor
           <span className="block text-sm font-medium">{KINDS[item.kind].label}{item.count > 1 ? `, ${item.count} dias` : ""}</span>
           <span className="block text-xs text-muted">{item.count > 1 ? `${formatDateBR(item.start)} até ${formatDateBR(item.end)}` : `${WEEKDAYS[parseISODate(item.start).getDay()]}, ${formatDateBR(item.start)}`}</span>
         </button>
-        <Button variant={removing === item.start ? "danger" : "ghost"} className="px-3 py-2 text-xs" disabled={saving} onClick={() => (removing === item.start ? void apply(item.start, item.end, "work", "Folga retirada.") : setRemoving(item.start))}>{removing === item.start ? "Confirmar" : "Retirar"}</Button>
+        <Button variant={removing === item.start ? "danger" : "ghost"} className="px-3 py-2 text-xs" disabled={saving} onClick={() => (removing === item.start ? void apply(item.start, item.end, null, "Marcação retirada.") : setRemoving(item.start))}>{removing === item.start ? "Confirmar" : "Retirar"}</Button>
       </li>
     );
   };
@@ -87,7 +79,7 @@ export function TimeOffPanel({ today, work, onEdit }: { today: string; work: Wor
           <Field label="Do dia"><Input type="date" value={start} onChange={(event) => { setStart(event.target.value); if (event.target.value > end) setEnd(event.target.value); }} /></Field>
           <Field label="Até o dia"><Input type="date" value={end} min={start} onChange={(event) => setEnd(event.target.value)} /></Field>
         </div>
-        <Button className="mt-4 w-full" loading={saving} onClick={() => void apply(start, end, kind, `Marcado como ${KINDS[kind].label.toLowerCase()}.`)}>Marcar</Button>
+        <Button className="mt-4 w-full" loading={saving} onClick={() => void apply(start, end, kind as DayMark, `Marcado como ${KINDS[kind].label.toLowerCase()}.`)}>Marcar</Button>
       </section>
       <section className="rounded-3xl border border-line bg-surface p-4">
         <h2 className="font-semibold">Hoje e próximas</h2>

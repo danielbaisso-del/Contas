@@ -13,7 +13,7 @@ const CLOCKS: Array<{ field: "clock_in" | "break_start" | "break_end" | "clock_o
   { field: "clock_out", label: "Saída" },
 ];
 
-const WORK_LABEL = { off: "Folga", holiday: "Feriado", vacation: "Férias", sick: "Atestado" } as const;
+const WORK_LABEL = { work: "Dia trabalhado", off: "Folga", holiday: "Feriado", vacation: "Férias", sick: "Atestado" } as const;
 
 function Item({ icon, title, detail, amount, startOpen, removable, disabled, index, onRemove, children }: { icon: ReactNode; title: string; detail: string; amount?: ReactNode; startOpen: boolean; removable: boolean; disabled: boolean; index: number; onRemove: () => void; children?: ReactNode }) {
   const [open, setOpen] = useState(startOpen);

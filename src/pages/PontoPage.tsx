@@ -1,21 +1,22 @@
-import { CalendarDays, ChartNoAxesColumn, CircleHelp, Clock3, Palmtree, SlidersHorizontal } from "lucide-react";
+import { CalendarDays, CircleHelp, Clock3, Palmtree, SlidersHorizontal, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import "@/components/ponto/ponto.css";
 import { DaySheet } from "@/components/ponto/DaySheet";
 import { DaysPanel } from "@/components/ponto/DaysPanel";
-import { MonthsPanel } from "@/components/ponto/MonthsPanel";
+import { PayPanel } from "@/components/ponto/PayPanel";
 import { ScheduleSheet } from "@/components/ponto/ScheduleSheet";
 import { TimeOffPanel } from "@/components/ponto/TimeOffPanel";
 import { TodayPanel } from "@/components/ponto/TodayPanel";
 import { useWork } from "@/components/ponto/useWork";
 import { Button } from "@/components/ui";
+import { formatDuration } from "@/domain/workday";
 import { currentMonth, todayISO } from "@/lib/dates";
 import { cx } from "@/lib/utils";
 
 const TABS = [
   { id: "today", label: "Hoje", icon: Clock3 },
   { id: "days", label: "Dias", icon: CalendarDays },
-  { id: "months", label: "Meses", icon: ChartNoAxesColumn },
+  { id: "pay", label: "Saldo", icon: Wallet },
   { id: "off", label: "Folgas", icon: Palmtree },
 ] as const;
 
@@ -65,33 +66,25 @@ export function PontoPage() {
         ))}
       </div>
 
-      {!work.configured ? (
-        <section className="ponto-in rounded-3xl border border-accent/40 bg-accent/5 p-4">
-          <h2 className="font-semibold">Primeiro, conte a sua jornada</h2>
-          <p className="mt-1 text-sm leading-6 text-muted">Com ela o app calcula hora extra e a hora de ir embora. Por enquanto, estou usando 8 horas, de segunda a sexta.</p>
-          <Button className="mt-3" onClick={() => setSchedule(true)}>Definir minha jornada</Button>
-        </section>
-      ) : null}
-
       <div key={tab} className="ponto-in">
         {tab === "today" ? <TodayPanel now={now} work={work} onEdit={setEditing} /> : null}
         {tab === "days" ? <DaysPanel month={month} setMonth={setMonth} today={today} work={work} onEdit={setEditing} /> : null}
-        {tab === "months" ? <MonthsPanel today={today} work={work} onOpen={(value) => { setMonth(value); setTab("days"); }} /> : null}
+        {tab === "pay" ? <PayPanel month={month} setMonth={setMonth} today={today} work={work} onEdit={setEditing} /> : null}
         {tab === "off" ? <TimeOffPanel today={today} work={work} onEdit={setEditing} /> : null}
       </div>
 
       <details className="rounded-3xl border border-line bg-surface p-4">
         <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold"><CircleHelp size={18} className="text-accent" />Como funciona</summary>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-muted">
-          <li>Em <strong className="text-ink">Hoje</strong>, toque no botão grande a cada passo: chegou, saiu para o descanso, voltou e foi embora.</li>
-          <li>Se quiser, tire uma foto do papel de ponto. Ela fica guardada no dia e só você vê.</li>
-          <li>Em <strong className="text-ink">Dias</strong>, veja o mês inteiro e toque em um dia para corrigir.</li>
-          <li>Em <strong className="text-ink">Meses</strong>, acompanhe seu saldo de horas.</li>
-          <li>Em <strong className="text-ink">Folgas</strong>, marque folga, feriado, férias ou atestado.</li>
+          <li>Em <strong className="text-ink">Hoje</strong>, escolha <strong className="text-ink">Só marcar o dia</strong> para dizer apenas se trabalhou ou folgou, ou <strong className="text-ink">Marcar horários</strong> para bater cada ponto.</li>
+          <li>Em <strong className="text-ink">Dias</strong>, escolha Trabalhei ou Folga e toque nos dias do calendário. As folgas são nos dias que você quiser.</li>
+          <li>Em <strong className="text-ink">Saldo</strong>, veja quanto você tem a receber: semana com 1 folga soma R$ 120,00 e semana sem folga soma R$ 240,00. Dá para corrigir o valor.</li>
+          <li>Quem marca os horários também vê a hora extra: é o que passar de {formatDuration(work.settings.dailyMinutes)} por dia, fora o descanso.</li>
+          <li>Em <strong className="text-ink">Folgas</strong>, marque vários dias de uma vez, com férias, feriado e atestado. Se quiser, guarde a foto do papel de ponto no dia.</li>
         </ol>
       </details>
 
-      {editing ? <DaySheet workOn={editing} work={work} onClose={() => setEditing(null)} /> : null}
+      {editing ? <DaySheet workOn={editing} today={today} work={work} onClose={() => setEditing(null)} /> : null}
       {schedule ? <ScheduleSheet today={today} work={work} onClose={() => setSchedule(false)} /> : null}
     </div>
   );

@@ -32,17 +32,18 @@ No Windows, o `copy` cria o `.env`. No Linux e no macOS, use `cp .env.example .e
 2. Abra **SQL Editor**.
 3. Cole todo o conteúdo de `supabase/migrations/001_initial.sql` e execute.
 4. Abra outra consulta, cole todo o conteúdo de `supabase/migrations/002_households.sql` e execute.
-5. Faça o mesmo com `supabase/migrations/003_ponto.sql`.
+5. Faça o mesmo com `supabase/migrations/003_ponto.sql` e depois com `supabase/migrations/004_ponto_5x2.sql`.
 
-Rode os três arquivos, nesta ordem, antes de criar a primeira conta:
+Rode os quatro arquivos, nesta ordem, antes de criar a primeira conta:
 
 | Arquivo | O que faz |
 | --- | --- |
 | `001_initial.sql` | Cria as tabelas, impede que uma pessoa veja dados de outra (Row Level Security) e cadastra as categorias iniciais quando alguém cria conta. |
 | `002_households.sql` | Cria os grupos e convites da aba **Juntos**. Sem ele, a aba mostra “Falta criar as tabelas do grupo no Supabase”. |
 | `003_ponto.sql` | Cria as tabelas da aba **Ponto** e a pasta privada das fotos no Storage (veja a seção 10). |
+| `004_ponto_5x2.sql` | Ajusta a aba **Ponto** para a escala 5x2: jornada de 8h24, marcação sem horários e correção do saldo. |
 
-Se o seu banco já existe, rode só os arquivos que faltam, na mesma ordem. O `002` e o `003` não alteram os lançamentos.
+Se o seu banco já existe, rode só os arquivos que faltam, na mesma ordem. O `002`, o `003` e o `004` não alteram os lançamentos.
 
 Nos endereços abaixo, troque `https://contas-ivory.vercel.app` pelo seu, se publicar em outro lugar. Se ainda não publicou, volte a este passo depois da seção 7.
 
@@ -157,8 +158,13 @@ Alguns Windows impedem o arquivo nativo do Rollup. O `postinstall` detecta isso 
 
 Registra entrada, descanso, volta e saída do serviço, folgas e fotos do papel de ponto.
 
-Ela precisa do `supabase/migrations/003_ponto.sql` (seção 2). Ele cria as tabelas e a pasta privada das fotos, e não altera os lançamentos.
+Ela precisa do `003_ponto.sql` e do `004_ponto_5x2.sql`, nesta ordem (seção 2). Eles não alteram os lançamentos.
 
+- **Escala 5x2:** cada semana tem 2 folgas, nos dias que a pessoa escolher. Semana com 1 folga soma R$ 120,00 e semana sem folga soma R$ 240,00.
+- **Semana, só para a conta:** cada linha do calendário, de segunda a domingo. Ela entra no mês em que termina, e só vira valor certo com os sete dias marcados.
+- **Feriado, férias e atestado** não são dias trabalhados, então não somam.
+- **Hora extra:** o que passar de 8h24 por dia, fora 1 hora de descanso, para quem marca os horários.
+- **Saldo alterado à mão:** o app guarda a diferença, e as próximas semanas continuam somando.
 - Os horários e as fotos são privados: cada pessoa só vê os próprios, mesmo quem participa da aba **Juntos**.
 - As fotos são reduzidas no celular antes do envio e ficam no **Storage** do Supabase. O banco guarda a que dia cada uma pertence.
 - Mudar a jornada não altera os dias antigos, a menos que você marque essa opção.

@@ -47,7 +47,7 @@ const clockSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().def
 
 export const workDraftSchema = z.object({
   work_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  kind: z.enum(["off", "holiday", "vacation", "sick"]).nullable().default(null),
+  kind: z.enum(["work", "off", "holiday", "vacation", "sick"]).nullable().default(null),
   clock_in: clockSchema,
   break_start: clockSchema,
   break_end: clockSchema,

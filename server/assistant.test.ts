@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
-const db = vi.hoisted(() => ({ writes: [] as Array<{ table: string; op: string; rows: Row[]; where?: unknown[] }>, tables: {} as Record<string, Row[]>, group: false, ai: null as unknown, prompts: [] as string[] }));
+const db = vi.hoisted(() => ({ writes: [] as Array<{ table: string; op: string; rows: Row[]; where?: unknown[] }>, tables: {} as Record<string, Row[]>, group: false, ai: null as unknown, prompts: [] as string[], noWorked: false }));
 
 vi.mock("./supabase", () => {
   const write = (table: string, op: string, rows: Row[]) => {
@@ -22,7 +22,9 @@ vi.mock("./supabase", () => {
         select: () => ({ range: async () => ({ data: db.tables[table] ?? [], error: null }) }),
         insert: (value: Row | Row[]) => write(table, "insert", [value].flat() as Row[]),
         update: (value: Row) => write(table, "update", [value]),
-        upsert: (value: Row) => write(table, "upsert", [value]),
+        upsert: (value: Row) => db.noWorked && "worked" in value
+          ? Promise.resolve({ error: { code: "PGRST204", message: "Could not find the 'worked' column of 'work_days' in the schema cache" } })
+          : write(table, "upsert", [value]),
         delete: () => write(table, "delete", []),
       }),
     }),
@@ -65,6 +67,7 @@ beforeEach(() => {
   db.group = false;
   db.ai = null;
   db.prompts = [];
+  db.noWorked = false;
   vi.stubEnv("GEMINI_API_KEY", "teste");
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
@@ -136,6 +139,29 @@ describe("a IA entende tudo e só grava depois da confirmação", () => {
     expect(payload.reply).toMatch(/Falta completar/);
     expect((await save(payload.preview)).status).toBe(400);
     expect(db.writes).toEqual([]);
+  });
+
+  it("marca o dia trabalhado sem horário e a folga", async () => {
+    db.ai = { work: [{ work_on: "2026-11-10", kind: "work" }, { work_on: "2026-11-11", kind: "off" }, { work_on: "2026-11-12", kind: "work", clock_in: "08:00" }] };
+    const { payload } = await ask({ text: "terça trabalhei, quarta folguei e quinta entrei às 8" });
+    expect(payload.reply).toMatch(/3 coisas/);
+    await save(payload.preview);
+    expect(saved("work_days")).toEqual([
+      { user_id: "user-1", work_on: "2026-11-10", kind: "work", worked: true },
+      { user_id: "user-1", work_on: "2026-11-11", kind: "off", worked: false },
+      { user_id: "user-1", work_on: "2026-11-12", clock_in: "08:00" },
+    ]);
+  });
+
+  it("sem a migration 004, a folga continua funcionando e o dia sem horário avisa", async () => {
+    db.noWorked = true;
+    db.ai = { work: [{ work_on: "2026-11-11", kind: "off" }] };
+    expect((await save((await ask({ text: "quarta foi folga" })).payload.preview)).status).toBe(200);
+    expect(saved("work_days")).toEqual([{ user_id: "user-1", work_on: "2026-11-11", kind: "off" }]);
+    db.ai = { work: [{ work_on: "2026-11-10", kind: "work" }] };
+    const { status, payload } = await save((await ask({ text: "terça trabalhei" })).payload.preview);
+    expect(status).toBe(400);
+    expect(payload.error).toMatch(/004/);
   });
 
   it("usa a categoria da pessoa quando ela já existe", async () => {

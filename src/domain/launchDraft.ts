@@ -26,7 +26,7 @@ export function previewReady(preview: AssistantPreview): boolean {
   return previewSchema.safeParse(preview).success;
 }
 
-const WORK_KIND = { off: "folga", holiday: "feriado", vacation: "férias", sick: "atestado" } as const;
+const WORK_KIND = { work: "dia trabalhado", off: "folga", holiday: "feriado", vacation: "férias", sick: "atestado" } as const;
 
 export function workSummary(day: WorkDraft): string {
   const parts = [

@@ -27,7 +27,7 @@ launches: cada gasto ou recebimento.
 
 work: horários de ponto do trabalho e folgas, um item por dia.
 - work_on: o dia da entrada. clock_in: entrada no serviço. break_start: saída para o almoço ou descanso. break_end: volta. clock_out: fim do expediente. Horas em "HH:MM" de 24 horas; o que ela não disse fica null. "Agora" é a hora atual informada.
-- kind: "off" para folga, "holiday" feriado, "vacation" férias, "sick" atestado. Senão, null.
+- kind: "off" para folga, "holiday" feriado, "vacation" férias, "sick" atestado. "work" quando ela só diz que trabalhou ou vai trabalhar no dia, sem nenhum horário ("hoje trabalhei"). Senão, null.
 
 change: quando ela quer mexer em algo que JÁ está salvo. action "delete" (apagar), "update" (corrigir valor, data ou nome) ou "settle" (uma conta em aberto foi paga ou recebida, sem dizer o valor). target é o nome do lançamento, target_date a data dele se ela disse. new_amount, new_date e new_description só com o que muda.
 
@@ -130,7 +130,7 @@ function workFrom(rows: Understood["work"], today: string): WorkDraft[] {
   for (const row of rows ?? []) {
     const parsed = workDraftSchema.safeParse({
       work_on: realDate(typeof row.work_on === "string" ? row.work_on : null) ?? today,
-      kind: ["off", "holiday", "vacation", "sick"].includes(String(row.kind)) ? row.kind : null,
+      kind: ["work", "off", "holiday", "vacation", "sick"].includes(String(row.kind)) ? row.kind : null,
       clock_in: clock(row.clock_in),
       break_start: clock(row.break_start),
       break_end: clock(row.break_end),

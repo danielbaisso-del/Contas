@@ -1,26 +1,37 @@
 import { Copy } from "lucide-react";
 import { useState } from "react";
-import { KINDS, PUNCHES, WEEKDAYS } from "@/components/ponto/labels";
+import { KINDS, OFF_KINDS, PUNCHES, WEEKDAYS } from "@/components/ponto/labels";
+import { MarkButtons } from "@/components/ponto/WeekCard";
 import { PhotoBox } from "@/components/ponto/PhotoBox";
 import type { WorkState } from "@/components/ponto/useWork";
 import { Button, Field, Input, Modal } from "@/components/ui";
 import { useToast } from "@/context/ToastContext";
-import { PUNCH_FIELDS, blankDay, formatBalance, formatDuration, lastCompleteDay, shortBreak, summarizeDay, timesProblem, type PunchField, type WorkDay, type WorkKind } from "@/domain/workday";
+import { PUNCH_FIELDS, blankDay, dayMark, formatBalance, formatDuration, hasPunch, lastCompleteDay, shortBreak, summarizeDay, timesProblem, EMPTY_TIMES, type DayMark, type PunchField, type WorkDay } from "@/domain/workday";
 import { formatDateBR, parseISODate } from "@/lib/dates";
 import { cx, errorMessage } from "@/lib/utils";
 import { deleteWorkDay, saveWorkDay } from "@/services/workdays";
 
-export function DaySheet({ workOn, work, onClose }: { workOn: string; work: WorkState; onClose: () => void }) {
+export function DaySheet({ workOn, today, work, onClose }: { workOn: string; today: string; work: WorkState; onClose: () => void }) {
   const toast = useToast();
   const saved = work.days.get(workOn);
   const [day, setDay] = useState<WorkDay>(saved ?? blankDay(workOn, work.settings));
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const previous = lastCompleteDay(work.days, workOn);
-  const problem = timesProblem(day);
-  const summary = summarizeDay(day, work.settings);
+  const [choice, setChoice] = useState<DayMark | null>(saved?.kind === "holiday" ? "holiday" : dayMark(saved));
+  // Horário só faz sentido em dia trabalhado ou em feriado trabalhado.
+  const canPunch = choice === null || choice === "worked" || choice === "holiday";
+  const times = canPunch ? day : { ...day, ...EMPTY_TIMES };
+  const problem = timesProblem(times);
+  const summary = summarizeDay(times, work.settings);
   const minimumBreak = shortBreak(summary);
   const set = (patch: Partial<WorkDay>) => setDay((current) => ({ ...current, ...patch }));
+
+  function choose(value: DayMark) {
+    if (value === "worked" && workOn > today) return toast("Esse dia ainda não chegou. Marque o trabalho quando ele acontecer.", "error");
+    setChoice(value);
+    set({ kind: value === "worked" ? "work" : value, worked: value === "worked" });
+  }
 
   async function run(action: () => Promise<void>) {
     setSaving(true);
@@ -35,9 +46,14 @@ export function DaySheet({ workOn, work, onClose }: { workOn: string; work: Work
 
   function save() {
     if (problem) return toast(problem, "error");
+    if (!choice && !hasPunch(times) && !day.notes?.trim()) return toast("Escolha Trabalhei ou Folga.", "error");
+    if (hasPunch(times) && workOn > today) return toast("Esse dia ainda não chegou. Deixe os horários para depois.", "error");
     void run(async () => {
-      const { clockIn, breakStart, breakEnd, clockOut, kind, notes } = day;
-      work.putDays([await saveWorkDay(workOn, { clockIn, breakStart, breakEnd, clockOut, kind, notes })]);
+      const { clockIn, breakStart, breakEnd, clockOut } = times;
+      const { notes } = day;
+      const kind = choice && choice !== "worked" ? choice : "work";
+      const worked = choice === "worked" || (kind === "work" && hasPunch(times));
+      work.putDays([await saveWorkDay(workOn, { clockIn, breakStart, breakEnd, clockOut, kind, worked, notes })]);
       toast("Dia salvo.");
     });
   }
@@ -55,12 +71,13 @@ export function DaySheet({ workOn, work, onClose }: { workOn: string; work: Work
     <Modal title={`${WEEKDAYS[parseISODate(workOn).getDay()]}, ${formatDateBR(workOn)}`} onClose={onClose}>
       <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); save(); }}>
         <fieldset>
-          <legend className="text-sm font-semibold">Como foi esse dia?</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {(Object.keys(KINDS) as WorkKind[]).map((kind) => {
+          <legend className="mb-2 text-sm font-semibold">Como foi esse dia?</legend>
+          <MarkButtons value={choice} onMark={choose} />
+          <div className="mt-3 flex flex-wrap gap-2">
+            {OFF_KINDS.filter((kind) => kind !== "off").map((kind) => {
               const Icon = KINDS[kind].icon;
               return (
-                <button key={kind} type="button" aria-pressed={day.kind === kind} onClick={() => set({ kind })} className={cx("ponto-press inline-flex items-center gap-1.5 min-h-10 rounded-full border px-3 py-2 text-sm", day.kind === kind ? `border-current font-semibold ${KINDS[kind].tone}` : "border-line text-muted")}>
+                <button key={kind} type="button" aria-pressed={choice === kind} onClick={() => choose(kind as DayMark)} className={cx("ponto-press inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-2 text-sm", choice === kind ? `border-current font-semibold ${KINDS[kind].tone}` : "border-line text-muted")}>
                   <Icon size={16} />{KINDS[kind].label}
                 </button>
               );
@@ -68,9 +85,11 @@ export function DaySheet({ workOn, work, onClose }: { workOn: string; work: Work
           </div>
         </fieldset>
 
+        {!canPunch && hasPunch(day) ? <p className="rounded-2xl bg-warning-soft p-3 text-sm text-warning">Ao salvar, os horários marcados nesse dia serão apagados.</p> : null}
+        {canPunch ? (
         <fieldset>
-          <legend className="text-sm font-semibold">Horários</legend>
-          {day.kind !== "work" ? <p className="mt-1 text-xs leading-5 text-muted">Só preencha se você trabalhou nesse dia. Tudo conta como hora extra.</p> : null}
+          <legend className="text-sm font-semibold">Horários <span className="font-normal text-muted">(opcional)</span></legend>
+          {choice === "holiday" ? <p className="mt-1 text-xs leading-5 text-muted">Só preencha se você trabalhou no feriado. Tudo conta como hora extra.</p> : null}
           <div className="mt-2 grid grid-cols-2 gap-3">
             {PUNCH_FIELDS.map((field: PunchField) => {
               const Icon = PUNCHES[field].icon;
@@ -88,6 +107,7 @@ export function DaySheet({ workOn, work, onClose }: { workOn: string; work: Work
             </button>
           ) : null}
         </fieldset>
+        ) : null}
 
         <div aria-live="polite">
           {problem ? <p className="rounded-2xl bg-warning-soft p-3 text-sm text-warning">{problem}</p> : null}
@@ -104,7 +124,7 @@ export function DaySheet({ workOn, work, onClose }: { workOn: string; work: Work
         <PhotoBox workOn={workOn} work={work} />
         <Field label="Observação"><Input value={day.notes ?? ""} maxLength={300} onChange={(event) => set({ notes: event.target.value })} placeholder="Exemplo: troquei o turno" /></Field>
         <div className="flex flex-wrap justify-between gap-2">
-          {saved ? <Button variant={asking ? "danger" : "ghost"} disabled={saving} onClick={clear}>{asking ? "Toque de novo para apagar" : "Apagar horários do dia"}</Button> : <span />}
+          {saved ? <Button variant={asking ? "danger" : "ghost"} disabled={saving} onClick={clear}>{asking ? "Toque de novo para apagar" : "Limpar este dia"}</Button> : <span />}
           <Button type="submit" loading={saving} className="flex-1 sm:flex-none">Salvar dia</Button>
         </div>
       </form>
