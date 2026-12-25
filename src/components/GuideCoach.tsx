@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { Mic, Sparkles, Square, X } from "lucide-react";
-import { ConfirmationCard } from "@/pages/AssistantPage";
+import { ConfirmationCard } from "@/components/ConfirmationCard";
 import { AnswerChart } from "@/components/Charts";
 import { PlaceLink } from "@/components/PlaceLink";
 import { useFinance } from "@/context/FinanceContext";

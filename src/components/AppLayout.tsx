@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { Calculator, CalendarDays, LogOut, Menu, Moon, PieChart, RefreshCw, Shield, Sun, Users, X } from "lucide-react";
+import { Calculator, CalendarDays, LogOut, Menu, Moon, PieChart, ReceiptText, RefreshCw, Shield, Sun, Trash2, Users, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useFinance } from "@/context/FinanceContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -13,9 +13,11 @@ import { cx } from "@/lib/utils";
 
 const items = [
   { to: "/", label: "Calendário", short: "Calendário", icon: CalendarDays, end: true },
+  { to: "/compromissos", label: "Contas fixas", short: "Fixas", icon: ReceiptText, end: false },
   { to: "/conjunto", label: "Juntos", short: "Juntos", icon: Users, end: false },
   { to: "/grafico", label: "Gráfico", short: "Gráfico", icon: PieChart, end: false },
   { to: "/calculadora", label: "Calculadora", short: "Calcular", icon: Calculator, end: false },
+  { to: "/lixeira", label: "Lixeira", short: "Lixeira", icon: Trash2, end: false },
 ];
 
 export function AppLayout() {

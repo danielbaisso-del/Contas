@@ -4,10 +4,12 @@ import { useAuth } from "@/context/AuthContext";
 import { FinanceProvider } from "@/context/FinanceContext";
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from "@/pages/AuthPages";
 import { AdminPage } from "@/pages/AdminPage";
+import { BillsPage } from "@/pages/BillsPage";
 import { CalculatorPage } from "@/pages/CalculatorPage";
 import { HomePage } from "@/pages/HomePage";
 import { HouseholdPage } from "@/pages/HouseholdPage";
 import { PeriodChartPage } from "@/pages/PeriodChartPage";
+import { TrashPage } from "@/pages/TrashPage";
 import type { ReactNode } from "react";
 
 function Private({ children }: { children: ReactNode }) {
@@ -34,8 +36,10 @@ export function AppRoutes() {
       <Route element={<Private><FinanceProvider><AppLayout /></FinanceProvider></Private>}>
         <Route index element={<HomePage />} />
         <Route path="conjunto" element={<HouseholdPage />} />
+        <Route path="compromissos" element={<BillsPage />} />
         <Route path="grafico" element={<PeriodChartPage />} />
         <Route path="calculadora" element={<CalculatorPage />} />
+        <Route path="lixeira" element={<TrashPage />} />
         <Route path="admin" element={<AdminPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
