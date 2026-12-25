@@ -5,6 +5,7 @@ import { BalanceScene, DayScene } from "@/components/scenes";
 import { Button, Field, Input } from "@/components/ui";
 import { useTheme } from "@/context/ThemeContext";
 import { authRedirect } from "@/lib/appUrl";
+import { authErrorMessage } from "@/lib/authErrors";
 import { supabase } from "@/services/supabase";
 import { InstallApp } from "@/components/InstallApp";
 import { Download, Moon, Sun } from "lucide-react";
@@ -78,7 +79,7 @@ export function LoginPage() {
     const login = email.trim().toLowerCase() === "equipe" ? "equipe@contas.app" : email.trim();
     const { error: authError } = await supabase.auth.signInWithPassword({ email: login, password });
     setLoading(false);
-    if (authError) setError("Não foi possível entrar. Confira e-mail e senha, ou confirme o e-mail se o Supabase pediu isso.");
+    if (authError) setError(authErrorMessage(authError, "login"));
     else navigate("/");
   }
   return (
@@ -105,13 +106,15 @@ export function RegisterPage() {
     event.preventDefault();
     setLoading(true);
     setError("");
+    setMessage("");
     const { data, error: authError } = await supabase.auth.signUp({
-      email,
+      email: email.trim(),
       password,
       options: { data: { full_name: name }, emailRedirectTo: authRedirect("/entrar") },
     });
     setLoading(false);
-    if (authError) setError("Não foi possível criar a conta. Use uma senha com pelo menos 6 caracteres e um e-mail válido.");
+    if (authError) setError(authErrorMessage(authError, "signup"));
+    else if (data.user?.identities?.length === 0) setError(authErrorMessage({ code: "user_already_exists" }, "signup"));
     else if (!data.session) setMessage("Conta criada. A confirmação chega no e-mail dessa pessoa. Abra a mensagem e confirme por lá.");
     else setMessage("Conta criada. Você já pode entrar.");
   }
@@ -138,7 +141,7 @@ export function ForgotPasswordPage() {
     event.preventDefault();
     setError("");
     const { error: authError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: authRedirect("/redefinir-senha") });
-    if (authError) setError("Não foi possível enviar o e-mail. Confira o endereço e se a URL de redirecionamento está liberada no Supabase.");
+    if (authError) setError(authErrorMessage(authError, "recover"));
     else setMessage("Se o e-mail existir, você receberá um link para escolher outra senha.");
   }
   return (
@@ -161,7 +164,7 @@ export function ResetPasswordPage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const { error: authError } = await supabase.auth.updateUser({ password });
-    if (authError) setError("Abra esta página pelo link do e-mail e escolha uma senha com pelo menos 6 caracteres.");
+    if (authError) setError(authErrorMessage(authError, "reset"));
     else navigate("/");
   }
   return (

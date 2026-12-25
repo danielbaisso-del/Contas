@@ -56,6 +56,8 @@ Em **Redirect URLs**, libere:
 
 Para uso pessoal, em **Authentication → Providers → Email**, você pode desligar “Confirm email”. Se deixar ligado, o cadastro só entra depois que você abrir o e-mail.
 
+O envio de e-mail que já vem no Supabase é só para teste: entrega apenas a quem faz parte da equipe do projeto e no máximo 2 mensagens por hora. Para outras pessoas criarem conta, desligue “Confirm email” ou configure um servidor próprio em **Authentication → Emails → SMTP Settings**. O e-mail de “Esqueci a senha” depende desse servidor nos dois casos.
+
 ## 3. Variáveis
 
 ```env
